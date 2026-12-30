@@ -238,8 +238,8 @@ function registerIpcHandlers() {
   });
   ipcMain.handle('updater-install', async () => {
     isQuitting = true;
-    // isSilent = true, isForceRunAfter = true -> tự cài đè vào đúng thư mục cũ và mở lại app, không hỏi chọn ổ
-    autoUpdater.quitAndInstall(true, true);
+    // isSilent = false + perMachine: true -> bỏ qua bước chọn ổ/user khi update từ trong app, nhảy thẳng thanh Installing!
+    autoUpdater.quitAndInstall(false, true);
   });
 }
 
