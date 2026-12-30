@@ -2,7 +2,7 @@
   "name": "thuy-loi-hub",
   "productName": "ThủyLợi Desk",
   "private": true,
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Ứng dụng hỗ trợ tin học và công việc Xây dựng & Thủy lợi",
   "author": "TBOYYSTUDIO - Nguyễn Đức Thuận",
   "type": "module",
@@ -62,8 +62,7 @@
       ]
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "ThủyLợi Desk",

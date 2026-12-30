@@ -261,6 +261,23 @@ function setupAutoUpdater() {
   });
   autoUpdater.on('update-available', (info) => {
     sendUpdateState({ status: 'available', latestVersion: info.version });
+    if (Notification.isSupported()) {
+      const n = new Notification({
+        title: `Có bản cập nhật mới v${info.version}!`,
+        body: 'Bấm vào đây để mở ThủyLợi Desk và tải nâng cấp ngay.',
+        icon: path.join(__dirname, '..', 'build', 'icon.png'),
+      });
+      n.on('click', () => {
+        if (mainWindow) {
+          if (mainWindow.isMinimized()) mainWindow.restore();
+          mainWindow.show();
+          mainWindow.setAlwaysOnTop(true);
+          mainWindow.focus();
+          mainWindow.setAlwaysOnTop(false);
+        }
+      });
+      n.show();
+    }
   });
   autoUpdater.on('update-not-available', () => {
     sendUpdateState({ status: 'not-available' });
@@ -284,7 +301,11 @@ function setupAutoUpdater() {
   if (app.isPackaged) {
     setTimeout(() => {
       autoUpdater.checkForUpdates().catch(() => {});
-    }, 6000);
+    }, 5000);
+    // Tự kiểm tra lại mỗi 2 tiếng nếu app đang chạy ngầm ở khay đồng hồ
+    setInterval(() => {
+      autoUpdater.checkForUpdates().catch(() => {});
+    }, 2 * 60 * 60 * 1000);
   }
 }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Cloud, Droplets, Menu, X } from 'lucide-react';
+import { Cloud, Download, Droplets, Menu, X } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import type { AppDatabase, FontScale, ModuleId } from './types/app';
 import { APP_MODULES } from './data/modules';
@@ -438,6 +438,25 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {updateState &&
+              (updateState.status === 'available' ||
+                updateState.status === 'downloading' ||
+                updateState.status === 'downloaded') && (
+                <button
+                  onClick={() => setUpdateModalDismissed(false)}
+                  className="btn-brass inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold cursor-pointer"
+                  title="Bấm để xem và tải bản cập nhật mới"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>
+                    {updateState.status === 'downloading'
+                      ? `Đang tải ${Math.round(updateState.percent ?? 0)}%`
+                      : updateState.status === 'downloaded'
+                      ? `Cài v${updateState.latestVersion}`
+                      : `Có bản mới v${updateState.latestVersion}`}
+                  </span>
+                </button>
+              )}
             <button
               onClick={() => handleNavigate('settings')}
               title={authUser ? `Đang đồng bộ: ${authUser.email}` : 'Đăng nhập để đồng bộ tài khoản'}
