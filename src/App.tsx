@@ -51,6 +51,14 @@ export function App() {
   const lastUploadedAtRef = useRef<string | null>(null);
   const syncTimerRef = useRef<number | null>(null);
 
+  const notify = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
+    const id = createId('toast');
+    setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3200);
+  }, []);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
       setAuthUser(u);
@@ -172,14 +180,6 @@ export function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-font-scale', db.settings.fontScale);
   }, [db.settings.fontScale]);
-
-  const notify = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
-    const id = createId('toast');
-    setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
-  }, []);
 
   const playChime = useCallback(() => {
     try {
