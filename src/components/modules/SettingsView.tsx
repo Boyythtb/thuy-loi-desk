@@ -1,15 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import { Download, Eye, EyeOff, KeyRound, Power, RefreshCw, RotateCcw, Type, Upload } from 'lucide-react';
 import type { AiSettings, AppDatabase, FontScale } from '../../types/app';
 import { downloadJSONBackup } from '../../lib/storage';
 import { createInitialDatabase } from '../../data/sampleData';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { AuthSyncCard } from '../ui/AuthSyncCard';
 import tboyyLogo from '../../assets/tboyy-logo.png';
 
 interface SettingsViewProps {
   db: AppDatabase;
   onChangeDb: (next: AppDatabase) => void;
   notify: (text: string, tone?: 'success' | 'info' | 'warning') => void;
+  authUser: User | null;
+  syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  lastSyncAt: string | null;
+  onManualSync: () => void;
 }
 
 const FONT_OPTIONS: { id: FontScale; label: string; sample: string }[] = [
@@ -18,7 +24,15 @@ const FONT_OPTIONS: { id: FontScale; label: string; sample: string }[] = [
   { id: 'xlarge', label: 'Chữ rất to', sample: 'Rõ ràng tối đa' },
 ];
 
-export function SettingsView({ db, onChangeDb, notify }: SettingsViewProps) {
+export function SettingsView({
+  db,
+  onChangeDb,
+  notify,
+  authUser,
+  syncStatus,
+  lastSyncAt,
+  onManualSync,
+}: SettingsViewProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [autoStart, setAutoStart] = useState(false);
@@ -103,6 +117,15 @@ export function SettingsView({ db, onChangeDb, notify }: SettingsViewProps) {
 
   return (
     <div className="max-w-3xl space-y-5">
+      {/* Tài khoản & Đồng bộ đám mây */}
+      <AuthSyncCard
+        user={authUser}
+        syncStatus={syncStatus}
+        lastSyncAt={lastSyncAt}
+        onManualSync={onManualSync}
+        notify={notify}
+      />
+
       {/* Cỡ chữ */}
       <section className="draft-card rounded-3xl p-5 sm:p-6 space-y-4">
         <div className="flex items-center gap-2.5">

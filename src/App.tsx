@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Droplets, Menu, X } from 'lucide-react';
+import { Cloud, Droplets, Menu, X } from 'lucide-react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import type { AppDatabase, FontScale, ModuleId } from './types/app';
 import { APP_MODULES } from './data/modules';
 import { loadDatabase, saveDatabase } from './lib/storage';
+import { auth } from './lib/firebase';
+import {
+  CHAT_STORAGE_KEY,
+  mergeCloudIntoLocalDb,
+  pullCloudData,
+  pushCloudData,
+  subscribeCloudData,
+} from './lib/cloudSync';
 import { createId } from './lib/utils';
 import { ModuleIcon } from './components/ui/ModuleIcon';
 import { ToastContainer, type ToastMessage } from './components/ui/Toast';
@@ -33,6 +42,113 @@ export function App() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [updateState, setUpdateState] = useState<UpdateState | null>(null);
   const [updateModalDismissed, setUpdateModalDismissed] = useState(false);
+
+  // Firebase Auth & Real-Time Cloud Sync
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const applyingRemoteRef = useRef(false);
+  const lastUploadedAtRef = useRef<string | null>(null);
+  const syncTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (u) => {
+      setAuthUser(u);
+      if (!u) {
+        setSyncStatus('idle');
+        return;
+      }
+      setSyncStatus('syncing');
+      try {
+        const remote = await pullCloudData(u.uid);
+        if (remote?.dbJson) {
+          applyingRemoteRef.current = true;
+          const remoteDb = JSON.parse(remote.dbJson) as AppDatabase;
+          setDb((prev) => mergeCloudIntoLocalDb(prev, remoteDb));
+          if (remote.aiChatJson) {
+            window.localStorage.setItem(CHAT_STORAGE_KEY, remote.aiChatJson);
+          }
+          lastUploadedAtRef.current = remote.updatedAt;
+          setLastSyncAt(remote.updatedAt);
+          window.setTimeout(() => {
+            applyingRemoteRef.current = false;
+          }, 500);
+        } else {
+          const aiChat = window.localStorage.getItem(CHAT_STORAGE_KEY) || '[]';
+          const stamp = await pushCloudData(u.uid, u.email || '', db, aiChat);
+          lastUploadedAtRef.current = stamp;
+          setLastSyncAt(stamp);
+        }
+        setSyncStatus('synced');
+      } catch {
+        setSyncStatus('error');
+      }
+    });
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Lắng nghe cập nhật thời gian thực từ các máy khác đăng nhập cùng tài khoản
+  useEffect(() => {
+    if (!authUser) return;
+    const unsub = subscribeCloudData(authUser.uid, (remote) => {
+      if (remote.updatedAt && remote.updatedAt === lastUploadedAtRef.current) return;
+      try {
+        applyingRemoteRef.current = true;
+        const remoteDb = JSON.parse(remote.dbJson) as AppDatabase;
+        setDb((prev) => mergeCloudIntoLocalDb(prev, remoteDb));
+        if (remote.aiChatJson) {
+          window.localStorage.setItem(CHAT_STORAGE_KEY, remote.aiChatJson);
+        }
+        lastUploadedAtRef.current = remote.updatedAt;
+        setLastSyncAt(remote.updatedAt);
+        setSyncStatus('synced');
+        window.setTimeout(() => {
+          applyingRemoteRef.current = false;
+        }, 500);
+      } catch {
+        applyingRemoteRef.current = false;
+      }
+    });
+    return () => unsub();
+  }, [authUser]);
+
+  // Tự động đẩy dữ liệu lên mây (debounce 1.5s) mỗi khi người dùng thay đổi
+  useEffect(() => {
+    if (!authUser || applyingRemoteRef.current) return;
+    if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(async () => {
+      try {
+        setSyncStatus('syncing');
+        const aiChat = window.localStorage.getItem(CHAT_STORAGE_KEY) || '[]';
+        const stamp = await pushCloudData(authUser.uid, authUser.email || '', db, aiChat);
+        lastUploadedAtRef.current = stamp;
+        setLastSyncAt(stamp);
+        setSyncStatus('synced');
+      } catch {
+        setSyncStatus('error');
+      }
+    }, 1500);
+    return () => {
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    };
+  }, [db, authUser]);
+
+  const handleManualSync = useCallback(async () => {
+    if (!authUser) return;
+    setSyncStatus('syncing');
+    try {
+      const aiChat = window.localStorage.getItem(CHAT_STORAGE_KEY) || '[]';
+      const stamp = await pushCloudData(authUser.uid, authUser.email || '', db, aiChat);
+      lastUploadedAtRef.current = stamp;
+      setLastSyncAt(stamp);
+      setSyncStatus('synced');
+      notify('Đã đồng bộ toàn bộ dữ liệu lên đám mây!', 'success');
+    } catch {
+      setSyncStatus('error');
+      notify('Đồng bộ thất bại. Kiểm tra mạng và thử lại.', 'warning');
+    }
+  }, [authUser, db, notify]);
 
   // Lắng nghe sự kiện tự động cập nhật từ GitHub Releases
   useEffect(() => {
@@ -322,6 +438,18 @@ export function App() {
 
           <div className="flex items-center gap-2 shrink-0">
             <button
+              onClick={() => handleNavigate('settings')}
+              title={authUser ? `Đang đồng bộ: ${authUser.email}` : 'Đăng nhập để đồng bộ tài khoản'}
+              className={`btn-paper inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${
+                authUser ? 'text-moss' : 'text-ink-muted'
+              }`}
+            >
+              <Cloud className="w-4 h-4" />
+              <span className="hidden sm:inline max-w-[140px] truncate">
+                {authUser ? authUser.email?.split('@')[0] : 'Đăng nhập'}
+              </span>
+            </button>
+            <button
               onClick={cycleFontScale}
               title="Bấm để phóng to / thu nhỏ chữ"
               className="btn-paper rounded-xl px-3 py-2 text-xs font-extrabold text-hydro cursor-pointer"
@@ -407,7 +535,15 @@ export function App() {
                 />
               )}
               {activeModule === 'settings' && (
-                <SettingsView db={db} onChangeDb={setDb} notify={notify} />
+                <SettingsView
+                  db={db}
+                  onChangeDb={setDb}
+                  notify={notify}
+                  authUser={authUser}
+                  syncStatus={syncStatus}
+                  lastSyncAt={lastSyncAt}
+                  onManualSync={handleManualSync}
+                />
               )}
             </motion.div>
           </AnimatePresence>

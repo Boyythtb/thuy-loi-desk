@@ -1,0 +1,140 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: thuyloi_users
+// Document ID: {userId} (must match Firebase Auth request.auth.uid)
+// Fields:
+//   - dbJson: string (optional, max 900,000 chars)
+//       Serialized app database containing tasks, sheets, attendance,
+//       contacts, links, and fontScale.
+//   - aiChatJson: string (optional, max 400,000 chars)
+//       Serialized AI chat history.
+//   - email: string (optional, max 200 chars, valid email format when non-empty)
+//       User's email address (PII — strictly owner-readable only).
+//   - updatedAt: timestamp or ISO 8601 date string (required, max 64 chars if string)
+//       Timestamp of the most recent cloud-sync write.
+//   - deviceLabel: string (optional, max 120 chars)
+//       Human-readable label identifying the syncing device.
+//
+// Access Patterns:
+//   - Single-document per-user cloud sync (get/set/update/delete by doc ID = uid).
+//   - No collection-wide queries, no cross-user reads, no public access.
+//   - Note: Firestore enforces a hard 1 MiB (1,048,576 bytes) document size limit
+//     in addition to the character-count bounds validated below.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the document path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate that all required fields exist on the resulting document
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only explicitly allowed fields
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate email format
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate ISO 8601 date-time string format (supports Z and ±HH:MM offsets)
+    // Note: Regex validates format only, not calendar logic (e.g. Feb 31).
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() >= 10 &&
+        dateStr.size() <= 64 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?$");
+    }
+
+    // Validate updatedAt is either a Firestore timestamp or valid ISO 8601 string
+    function isValidUpdatedAt(value) {
+      return (value is timestamp) || isValidDateString(value);
+    }
+
+    // Validate an optional string field (absent, or string within min..max length)
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        (data[field] is string &&
+         data[field].size() >= minLen &&
+         data[field].size() <= maxLen);
+    }
+
+    // Validate optional email field (absent, empty string, or valid email <= maxLen)
+    function isValidOptionalEmail(data, field, maxLen) {
+      return !(field in data) ||
+        (data[field] is string &&
+         data[field].size() <= maxLen &&
+         (data[field].size() == 0 || isValidEmail(data[field])));
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidThuyLoiUser(data) {
+      let allowedFields = ['dbJson', 'aiChatJson', 'email', 'updatedAt', 'deviceLabel'];
+      return hasOnlyAllowedFields(data, allowedFields) &&
+        hasRequiredFields(data, ['updatedAt']) &&
+        isValidUpdatedAt(data.updatedAt) &&
+        isValidOptionalString(data, 'dbJson', 0, 900000) &&
+        isValidOptionalString(data, 'aiChatJson', 0, 400000) &&
+        isValidOptionalEmail(data, 'email', 200) &&
+        isValidOptionalString(data, 'deviceLabel', 0, 120);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Private per-user cloud sync document for ThủyLợi Desk
+    match /thuyloi_users/{userId} {
+      // Strictly owner-only read (protects PII such as email and private app data)
+      allow read: if isOwner(userId);
+
+      // Owner-only create with strict schema, type, and size validation
+      allow create: if isOwner(userId) &&
+        isValidThuyLoiUser(request.resource.data);
+
+      // Owner-only update with the same strict validation (prevents update bypass)
+      allow update: if isOwner(userId) &&
+        isValidThuyLoiUser(request.resource.data);
+
+      // Owner-only delete
+      allow delete: if isOwner(userId);
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+    // Explicitly deny read/write access to all other collections,
+    // documents, and subcollections.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
