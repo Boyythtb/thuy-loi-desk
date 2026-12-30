@@ -2,7 +2,8 @@
   "name": "thuy-loi-hub",
   "productName": "ThủyLợi Desk",
   "private": true,
-  "version": "1.1.10",
+  "version": "1.2.0",
+  "requiredEngineVersion": "1",
   "description": "Ứng dụng hỗ trợ tin học và công việc Xây dựng & Thủy lợi",
   "author": "TBOYYSTUDIO - Nguyễn Đức Thuận",
   "type": "module",
@@ -49,16 +50,6 @@
       "!node_modules/react-dom/**/*",
       "!node_modules/@opentelemetry/**/*",
       "!node_modules/@grpc/**/*"
-    ],
-    "extraResources": [
-      {
-        "from": "build/engine/converter_engine",
-        "to": "engine"
-      },
-      {
-        "from": "build/libredwg",
-        "to": "libredwg"
-      }
     ],
     "win": {
       "icon": "build/icon.ico",

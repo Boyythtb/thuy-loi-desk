@@ -35,4 +35,10 @@ contextBridge.exposeInMainWorld('thuyLoiDesktop', {
     ipcRenderer.on('updater-state', listener);
     return () => ipcRenderer.removeListener('updater-state', listener);
   },
+  retryEngineSetup: () => ipcRenderer.invoke('engine-retry-setup'),
+  onEngineSetupState: (callback) => {
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on('engine-setup-state', listener);
+    return () => ipcRenderer.removeListener('engine-setup-state', listener);
+  },
 });

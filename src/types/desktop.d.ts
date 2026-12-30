@@ -108,6 +108,16 @@ export interface UpdateState {
   message?: string;
 }
 
+export interface EngineSetupState {
+  status: 'idle' | 'downloading' | 'extracting' | 'ready' | 'error';
+  engineVersion?: string;
+  percent?: number;
+  bytesPerSecond?: number;
+  transferred?: number;
+  total?: number;
+  message?: string;
+}
+
 export interface ThuyLoiDesktopAPI {
   isDesktop: boolean;
   platform: string;
@@ -133,6 +143,8 @@ export interface ThuyLoiDesktopAPI {
   downloadUpdate: () => Promise<{ ok: boolean; error?: string }>;
   installUpdateNow: () => Promise<void>;
   onUpdateState: (cb: (state: UpdateState) => void) => () => void;
+  retryEngineSetup?: () => Promise<boolean>;
+  onEngineSetupState?: (cb: (state: EngineSetupState) => void) => () => void;
 }
 
 declare global {

@@ -17,7 +17,8 @@ import { createId } from './lib/utils';
 import { ModuleIcon } from './components/ui/ModuleIcon';
 import { ToastContainer, type ToastMessage } from './components/ui/Toast';
 import { UpdateModal } from './components/ui/UpdateModal';
-import type { UpdateState } from './types/desktop';
+import { EngineSetupModal } from './components/ui/EngineSetupModal';
+import type { EngineSetupState, UpdateState } from './types/desktop';
 import { DashboardView } from './components/modules/DashboardView';
 import { AiAssistantView } from './components/modules/AiAssistantView';
 import { TasksView } from './components/modules/TasksView';
@@ -43,6 +44,8 @@ export function App() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [updateState, setUpdateState] = useState<UpdateState | null>(null);
   const [updateModalDismissed, setUpdateModalDismissed] = useState(false);
+  const [engineSetupState, setEngineSetupState] = useState<EngineSetupState | null>(null);
+  const [engineModalDismissed, setEngineModalDismissed] = useState(false);
 
   // Firebase Auth & Real-Time Cloud Sync
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -167,10 +170,19 @@ export function App() {
         setUpdateModalDismissed(false);
       }
     });
+    const offEngine = window.thuyLoiDesktop?.onEngineSetupState?.((state) => {
+      setEngineSetupState(state);
+      if (state.status === 'downloading' || state.status === 'extracting' || state.status === 'error') {
+        setEngineModalDismissed(false);
+      } else if (state.status === 'ready') {
+        notify('Đã sẵn sàng bộ xử lý PDF, Word, Excel & CAD offline!', 'success');
+      }
+    });
     return () => {
       off?.();
+      offEngine?.();
     };
-  }, []);
+  }, [notify]);
 
   // Lưu tự động mỗi khi db thay đổi
   useEffect(() => {
@@ -596,6 +608,13 @@ export function App() {
       </div>
 
       <ToastContainer toasts={toasts} />
+      {!engineModalDismissed && (
+        <EngineSetupModal
+          state={engineSetupState}
+          onRetry={() => window.thuyLoiDesktop?.retryEngineSetup?.()}
+          onDismiss={() => setEngineModalDismissed(true)}
+        />
+      )}
       {!updateModalDismissed && (
         <UpdateModal
           state={updateState}

@@ -6,6 +6,11 @@ const os = require('os');
 const path = require('path');
 const wifiShare = require('./wifi_share.cjs');
 const diskCleaner = require('./disk_cleaner.cjs');
+const engineManager = require('./engine_manager.cjs');
+const pkgInfo = require('../package.json');
+
+const REQUIRED_ENGINE_VERSION = String(pkgInfo.requiredEngineVersion || '1');
+let engineSetupPromise = null;
 
 let mainWindow = null;
 let tray = null;
@@ -14,7 +19,12 @@ let isQuitting = false;
 const isDev = process.env.ELECTRON_DEV === '1';
 
 function getEngineCommand() {
-  // Ưu tiên engine độc lập đã đóng gói bằng PyInstaller (không cần Python trên máy bố mẹ!)
+  // 1. Ưu tiên engine tách rời trong AppData (tải 1 lần duy nhất, không bị cài lại khi update app!)
+  const runtimeExe = engineManager.getRuntimeExePath(app);
+  if (fs.existsSync(runtimeExe)) {
+    return { cmd: runtimeExe, prefixArgs: [] };
+  }
+  // 2. Fallback nếu gói Setup có nhúng sẵn trong resources
   const bundledExe = path.join(process.resourcesPath, 'engine', 'converter_engine.exe');
   if (fs.existsSync(bundledExe)) {
     return { cmd: bundledExe, prefixArgs: [] };
@@ -241,6 +251,30 @@ function registerIpcHandlers() {
     // isSilent = false + perMachine: true -> bỏ qua bước chọn ổ/user khi update từ trong app, nhảy thẳng thanh Installing!
     autoUpdater.quitAndInstall(false, true);
   });
+  ipcMain.handle('engine-retry-setup', async () => {
+    return startEngineSetupIfNeeded();
+  });
+}
+
+function sendEngineState(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('engine-setup-state', payload);
+  }
+}
+
+function startEngineSetupIfNeeded() {
+  if (!app.isPackaged) {
+    return Promise.resolve(true);
+  }
+  if (engineSetupPromise) return engineSetupPromise;
+  engineSetupPromise = engineManager
+    .ensureEngine(app, REQUIRED_ENGINE_VERSION, (state) => {
+      sendEngineState(state);
+    })
+    .finally(() => {
+      engineSetupPromise = null;
+    });
+  return engineSetupPromise;
 }
 
 function sendUpdateState(payload) {
@@ -412,6 +446,11 @@ app.whenReady().then(() => {
   createTray();
   createMainWindow();
   setupAutoUpdater();
+  if (app.isPackaged) {
+    setTimeout(() => {
+      startEngineSetupIfNeeded().catch(() => {});
+    }, 1200);
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
