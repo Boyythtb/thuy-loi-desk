@@ -135,10 +135,11 @@ async function downloadPatchFile(manifest, onProgress) {
   return destPath;
 }
 
-function canWriteFile(filePath) {
+function canWriteDir(dirPath) {
+  const probe = path.join(dirPath, `._patch_write_${Date.now()}.tmp`);
   try {
-    const fd = fs.openSync(filePath, 'r+');
-    fs.closeSync(fd);
+    fs.writeFileSync(probe, 'ok');
+    fs.unlinkSync(probe);
     return true;
   } catch {
     return false;
@@ -164,22 +165,29 @@ $patchFile = '${escapePsSingleQuoted(patchAsarPath)}'
 $targetFile = '${escapePsSingleQuoted(targetAsarPath)}'
 $backupFile = '${escapePsSingleQuoted(backupPath)}'
 $exeFile = '${escapePsSingleQuoted(exePath)}'
+$patchDir = '${escapePsSingleQuoted(patchDir)}'
 
-for ($i = 0; $i -lt 40; $i++) {
+for ($i = 0; $i -lt 50; $i++) {
   if ($targetPid -le 0 -or -not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) { break }
-  Start-Sleep -Milliseconds 250
+  Start-Sleep -Milliseconds 200
 }
-Start-Sleep -Milliseconds 400
+Start-Sleep -Milliseconds 600
 
-try {
-  if (Test-Path -LiteralPath $backupFile) { Remove-Item -LiteralPath $backupFile -Force -ErrorAction SilentlyContinue }
-  if (Test-Path -LiteralPath $targetFile) { Copy-Item -LiteralPath $targetFile -Destination $backupFile -Force }
-  Copy-Item -LiteralPath $patchFile -Destination $targetFile -Force
-  Remove-Item -LiteralPath $backupFile -Force -ErrorAction SilentlyContinue
-  Remove-Item -LiteralPath $patchFile -Force -ErrorAction SilentlyContinue
-} catch {
-  if (Test-Path -LiteralPath $backupFile) {
-    Copy-Item -LiteralPath $backupFile -Destination $targetFile -Force -ErrorAction SilentlyContinue
+$copied = $false
+for ($try = 0; $try -lt 25; $try++) {
+  try {
+    if (Test-Path -LiteralPath $backupFile) { Remove-Item -LiteralPath $backupFile -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $targetFile) { Copy-Item -LiteralPath $targetFile -Destination $backupFile -Force }
+    Copy-Item -LiteralPath $patchFile -Destination $targetFile -Force
+    Remove-Item -LiteralPath $backupFile -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $patchFile -Force -ErrorAction SilentlyContinue
+    $copied = $true
+    break
+  } catch {
+    if (Test-Path -LiteralPath $backupFile) {
+      Copy-Item -LiteralPath $backupFile -Destination $targetFile -Force -ErrorAction SilentlyContinue
+    }
+    Start-Sleep -Milliseconds 300
   }
 }
 
@@ -187,12 +195,12 @@ if (Test-Path -LiteralPath $exeFile) {
   Start-Process -FilePath $exeFile
 }
 Set-Location $env:TEMP
-Remove-Item -LiteralPath '${escapePsSingleQuoted(patchDir)}' -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $patchDir -Recurse -Force -ErrorAction SilentlyContinue
 `.trimStart();
 
   fs.writeFileSync(psScriptPath, script, 'utf-8');
 
-  const writable = canWriteFile(targetAsarPath);
+  const writable = canWriteDir(path.dirname(targetAsarPath));
   if (writable) {
     const child = spawn(
       'powershell.exe',
