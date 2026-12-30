@@ -2,9 +2,7 @@ import { useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
-  Download,
   FileText,
-  FolderOpen,
   GitCompareArrows,
   Loader2,
   Upload,
@@ -122,7 +120,7 @@ export function DocCompareView({
     setResult(null);
   };
 
-  const runCompare = async (saveHtml = false) => {
+  const runCompare = async () => {
     if (!oldFile || !newFile || !desktop?.convert) {
       notify('Hãy chọn đủ 2 tệp (Bản cũ và Bản mới).', 'warning');
       return;
@@ -132,21 +130,16 @@ export function DocCompareView({
       const res = await desktop.convert({
         action: 'doc_compare',
         files: [oldFile.path, newFile.path],
-        options: { saveHtml },
       });
       setResult(res);
       if (res.ok) {
-        if (saveHtml && res.output) {
-          notify('Đã xuất báo cáo so sánh HTML đầy đủ!', 'success');
-        } else {
-          const diffTotal = (res.addedCount ?? 0) + (res.removedCount ?? 0) + (res.changedCount ?? 0);
-          notify(
-            diffTotal === 0
-              ? 'Hai tệp giống nhau 100%!'
-              : `Phát hiện ${diffTotal} dòng khác biệt (độ giống ${res.similarityPct ?? 0}%).`,
-            diffTotal === 0 ? 'success' : 'info'
-          );
-        }
+        const diffTotal = (res.addedCount ?? 0) + (res.removedCount ?? 0) + (res.changedCount ?? 0);
+        notify(
+          diffTotal === 0
+            ? 'Hai tệp giống nhau 100%!'
+            : `Phát hiện ${diffTotal} dòng khác biệt (độ giống ${res.similarityPct ?? 0}%).`,
+          diffTotal === 0 ? 'success' : 'info'
+        );
       } else {
         notify(res.error || 'Không so sánh được hai tệp.', 'warning');
       }
@@ -233,34 +226,13 @@ export function DocCompareView({
 
         <div className="flex flex-wrap items-center gap-3">
           <button
-            onClick={() => runCompare(false)}
+            onClick={() => runCompare()}
             disabled={busy || !oldFile || !newFile || !isDesktop}
             className="btn-brass inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-sm font-extrabold cursor-pointer disabled:opacity-45"
           >
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <GitCompareArrows className="w-4 h-4" />}
             <span>{busy ? 'Đang so sánh...' : 'So sánh ngay'}</span>
           </button>
-
-          {result?.ok && (
-            <button
-              onClick={() => runCompare(true)}
-              disabled={busy}
-              className="btn-hydro inline-flex items-center gap-2 rounded-2xl px-5 py-3 text-xs font-extrabold cursor-pointer disabled:opacity-45"
-            >
-              <Download className="w-4 h-4" />
-              <span>Xuất báo cáo HTML để in/gửi</span>
-            </button>
-          )}
-
-          {result?.ok && result.output && (
-            <button
-              onClick={() => desktop?.showInFolder(result.output!)}
-              className="btn-paper inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold text-hydro cursor-pointer"
-            >
-              <FolderOpen className="w-4 h-4" />
-              <span>Mở file báo cáo</span>
-            </button>
-          )}
         </div>
 
         {result && !result.ok && (
