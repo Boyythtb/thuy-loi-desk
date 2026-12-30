@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Build artifacts & local bundles
+dist/
+release/
+build/engine/
+build/pyi_work/
+build/libredwg/
+
+# Secret local API keys (NEVER commit to GitHub!)
+src/data/localKeys.ts
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log

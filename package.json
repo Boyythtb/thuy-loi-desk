@@ -1,0 +1,108 @@
+{
+  "name": "thuy-loi-hub",
+  "productName": "ThủyLợi Desk",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Ứng dụng hỗ trợ tin học và công việc Xây dựng & Thủy lợi",
+  "author": "TBOYYSTUDIO - Nguyễn Đức Thuận",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "desktop:start": "npm run build && electron .",
+    "desktop:win": "npm run build && electron-builder --win nsis portable"
+  },
+  "build": {
+    "appId": "com.tboystudio.thuyloidesk",
+    "productName": "ThuyLoiDesk",
+    "directories": {
+      "output": "release"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Boyythtb",
+        "repo": "thuy-loi-desk"
+      }
+    ],
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "build/icon.png",
+      "build/icon.ico"
+    ],
+    "extraResources": [
+      {
+        "from": "build/engine/converter_engine",
+        "to": "engine"
+      },
+      {
+        "from": "build/libredwg",
+        "to": "libredwg"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ThủyLợi Desk",
+      "artifactName": "ThuyLoiDesk-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "ThuyLoiDesk-Portable-${version}.exe"
+    }
+  },
+  "dependencies": {
+    "clsx": "^2.1.1",
+    "docx": "^9.22.0",
+    "electron-updater": "^6.8.11",
+    "framer-motion": "^15.0.3",
+    "jspdf": "^4.2.1",
+    "lucide-react": "^1.96.0",
+    "mammoth": "^1.13.1",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.3",
+    "tesseract.js": "^7.0.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "cross-env": "^10.1.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "oxlint": "^1.98.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.5"
+  }
+}

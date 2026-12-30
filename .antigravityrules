@@ -1,0 +1,8 @@
+# Project Context & Coding Rules - ThủyLợi Desk
+- Framework: React + Vite + TypeScript (Strict mode)
+- Styling: Tailwind CSS v4 (Mobile-first, Warm Drafting Paper + Hydro Teal + Safety Amber palette)
+- Motion: Framer Motion (spring physics, tactile press)
+- Architecture: Modular tabs registered in `src/data/modules.ts` so deep Civil & Hydraulic Engineering tools can be plugged in easily later.
+- Persistence: Client-side `localStorage` with JSON backup/restore and Excel (`.xlsx`) import/export via `xlsx`.
+- UX: High contrast, adjustable Vietnamese-friendly font scaling (`normal`, `large`, `xlarge`), Toast feedback, print-ready A4 styling.
+- Git author: `TboyStudio <tboystudio@github.com>`

@@ -1,0 +1,195 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #f4f0e6;
+  --color-paper-deep: #ebe4d5;
+  --color-surface: #fffdf8;
+  --color-surface-soft: #f9f6ee;
+  --color-hydro: #0f5c6e;
+  --color-hydro-dark: #0a4250;
+  --color-hydro-light: #e0f0f3;
+  --color-amber-brass: #c87d20;
+  --color-amber-dark: #9f6114;
+  --color-amber-light: #fcf0db;
+  --color-ink: #1b2a2f;
+  --color-ink-muted: #4e6268;
+  --color-border-line: #d6cebe;
+  --color-moss: #246c4c;
+  --color-moss-light: #e2f2ea;
+  --color-brick: #b43e2d;
+  --color-brick-light: #fbe7e4;
+
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: light;
+  --app-font-size: 16px;
+}
+
+html[data-font-scale="normal"] {
+  --app-font-size: 15.5px;
+}
+
+html[data-font-scale="large"] {
+  --app-font-size: 17.5px;
+}
+
+html[data-font-scale="xlarge"] {
+  --app-font-size: 19.5px;
+}
+
+html {
+  font-size: var(--app-font-size);
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  background-color: var(--color-paper);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100vh;
+  background-color: var(--color-paper);
+  background-image:
+    radial-gradient(circle at 10% 10%, rgba(15, 92, 110, 0.06), transparent 36%),
+    radial-gradient(circle at 92% 14%, rgba(200, 125, 32, 0.07), transparent 34%),
+    linear-gradient(rgba(15, 92, 110, 0.032) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 92, 110, 0.032) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+}
+
+/* Kính mờ Apple Liquid Glass pha màu giấy ngà ấm */
+.liquid-glass {
+  background: rgba(255, 253, 248, 0.8);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 10px 30px rgba(27, 42, 47, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* Thẻ bề mặt drafting paper có chiều sâu nhẹ */
+.draft-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-line);
+  box-shadow: 0 4px 0 rgba(214, 206, 190, 0.45), 0 10px 24px rgba(27, 42, 47, 0.045);
+}
+
+/* Nút bấm cơ học nổi 3D (Anti-flat buttons) */
+.btn-hydro {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #136d82 0%, #0f5c6e 100%);
+  color: #ffffff;
+  border: 1px solid #0a4250;
+  box-shadow: 0 3px 0 #0a4250, 0 8px 18px rgba(15, 92, 110, 0.22);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease, filter 0.14s ease;
+}
+
+.btn-hydro::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.22) 50%, transparent 75%);
+  transform: translateX(-120%);
+  transition: transform 0.55s ease;
+}
+
+.btn-hydro:hover::after {
+  transform: translateX(120%);
+}
+
+.btn-hydro:hover {
+  filter: brightness(1.04);
+}
+
+.btn-hydro:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #0a4250, 0 3px 8px rgba(15, 92, 110, 0.18);
+}
+
+.btn-brass {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #d88d2c 0%, #c87d20 100%);
+  color: #ffffff;
+  border: 1px solid #9f6114;
+  box-shadow: 0 3px 0 #9f6114, 0 8px 18px rgba(200, 125, 32, 0.22);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease, filter 0.14s ease;
+}
+
+.btn-brass:hover {
+  filter: brightness(1.04);
+}
+
+.btn-brass:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #9f6114;
+}
+
+.btn-paper {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: 1px solid var(--color-border-line);
+  box-shadow: 0 2px 0 rgba(214, 206, 190, 0.85);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.btn-paper:hover {
+  background: var(--color-surface-soft);
+}
+
+.btn-paper:active {
+  transform: translateY(1.5px);
+  box-shadow: 0 0.5px 0 rgba(214, 206, 190, 0.85);
+}
+
+/* Focus ring rõ ràng hỗ trợ bàn phím */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2.5px solid var(--color-amber-brass);
+  outline-offset: 2px;
+}
+
+/* Thanh cuộn tinh gọn */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(15, 92, 110, 0.22);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 92, 110, 0.38);
+}
+
+/* In văn bản A4 chuẩn gọn gàng */
+@media print {
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}

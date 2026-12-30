@@ -1,0 +1,857 @@
+# -*- coding: utf-8 -*-
+"""
+Engine chuyển đổi định dạng tệp native cho ThủyLợi Desk.
+Ưu tiên dùng các engine chuyên nghiệp:
+  - Microsoft Word COM (DOC/DOCX <-> PDF) chuẩn 100% bố cục
+  - Microsoft Excel COM (XLS/XLSX -> PDF) chuẩn khung in
+  - ArtifexSoftware/pdf2docx (PDF -> DOCX) giữ nguyên bảng, ảnh, bố cục
+  - PyMuPDF / fitz (PDF -> PNG/JPG/TXT) siêu nét
+  - img2pdf + Pillow (Ảnh -> PDF, đổi & nén ảnh)
+  - pypdf (Ghép / Tách PDF)
+  - pandas + openpyxl (XLSX/XLS <-> CSV UTF-8-SIG <-> JSON)
+"""
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+import traceback
+from pathlib import Path
+
+# Đảm bảo stdout/stderr luôn hỗ trợ UTF-8 kể cả khi chạy trong PyInstaller --noconsole trên Windows
+try:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+
+def emit_json(payload: dict):
+    # ensure_ascii=True đảm bảo không bao giờ crash charmap (cp1252) với đường dẫn tiếng Việt
+    sys.stdout.write(json.dumps(payload, ensure_ascii=True) + "\n")
+    sys.stdout.flush()
+
+
+def ok(output_path: str, engine: str, extra: dict | None = None):
+    payload = {
+        "ok": True,
+        "output": str(output_path),
+        "engine": engine,
+    }
+    if extra:
+        payload.update(extra)
+    emit_json(payload)
+
+
+def fail(message: str, detail: str = ""):
+    emit_json({"ok": False, "error": message, "detail": detail})
+    sys.exit(1)
+
+
+def ensure_out_dir(out_dir: str | None, fallback_file: str) -> Path:
+    if out_dir and os.path.isdir(out_dir):
+        return Path(out_dir)
+    return Path(fallback_file).resolve().parent
+
+
+def unique_path(folder: Path, stem: str, ext: str) -> Path:
+    ext = ext if ext.startswith(".") else f".{ext}"
+    candidate = folder / f"{stem}{ext}"
+    idx = 1
+    while candidate.exists():
+        candidate = folder / f"{stem} ({idx}){ext}"
+        idx += 1
+    return candidate
+
+
+def find_libreoffice() -> str | None:
+    cmd = shutil.which("soffice")
+    if cmd:
+        return cmd
+    for p in (
+        r"C:\Program Files\LibreOffice\program\soffice.exe",
+        r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
+    ):
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def parse_page_ranges(spec: str, total: int) -> list[int]:
+    """Trả về danh sách chỉ số trang 0-based."""
+    pages = set()
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            s_str, e_str = part.split("-", 1)
+            s = max(1, int(s_str.strip() or 1))
+            e = min(total, int(e_str.strip() or total))
+            for p in range(s, e + 1):
+                pages.add(p - 1)
+        else:
+            p = int(part)
+            if 1 <= p <= total:
+                pages.add(p - 1)
+    return sorted(pages)
+
+
+def word_to_pdf_com(src: Path, dst: Path) -> bool:
+    import win32com.client  # type: ignore
+    import pythoncom  # type: ignore
+
+    pythoncom.CoInitialize()
+    word = None
+    doc = None
+    try:
+        word = win32com.client.DispatchEx("Word.Application")
+        word.Visible = False
+        word.DisplayAlerts = 0
+        doc = word.Documents.Open(str(src.resolve()), ReadOnly=True)
+        # 17 = wdFormatPDF
+        doc.SaveAs(str(dst.resolve()), FileFormat=17)
+        return True
+    finally:
+        if doc is not None:
+            try:
+                doc.Close(False)
+            except Exception:
+                pass
+        if word is not None:
+            try:
+                word.Quit()
+            except Exception:
+                pass
+        pythoncom.CoUninitialize()
+
+
+def excel_to_pdf_com(src: Path, dst: Path) -> bool:
+    import win32com.client  # type: ignore
+    import pythoncom  # type: ignore
+
+    pythoncom.CoInitialize()
+    excel = None
+    wb = None
+    try:
+        excel = win32com.client.DispatchEx("Excel.Application")
+        excel.Visible = False
+        excel.DisplayAlerts = False
+        wb = excel.Workbooks.Open(str(src.resolve()), ReadOnly=True)
+        # 0 = xlTypePDF
+        wb.ExportAsFixedFormat(0, str(dst.resolve()))
+        return True
+    finally:
+        if wb is not None:
+            try:
+                wb.Close(False)
+            except Exception:
+                pass
+        if excel is not None:
+            try:
+                excel.Quit()
+            except Exception:
+                pass
+        pythoncom.CoUninitialize()
+
+
+def doc_to_docx_com(src: Path, dst: Path) -> bool:
+    import win32com.client  # type: ignore
+    import pythoncom  # type: ignore
+
+    pythoncom.CoInitialize()
+    word = None
+    doc = None
+    try:
+        word = win32com.client.DispatchEx("Word.Application")
+        word.Visible = False
+        word.DisplayAlerts = 0
+        doc = word.Documents.Open(str(src.resolve()), ReadOnly=True)
+        # 16 = wdFormatDocumentDefault (.docx)
+        doc.SaveAs2(str(dst.resolve()), FileFormat=16)
+        return True
+    finally:
+        if doc is not None:
+            try:
+                doc.Close(False)
+            except Exception:
+                pass
+        if word is not None:
+            try:
+                word.Quit()
+            except Exception:
+                pass
+        pythoncom.CoUninitialize()
+
+
+def pdf_to_docx_native(src: Path, dst: Path) -> str:
+    """Ưu tiên ArtifexSoftware/pdf2docx để giữ nguyên bảng biểu, ảnh, bố cục."""
+    try:
+        from pdf2docx import Converter  # type: ignore
+
+        cv = Converter(str(src.resolve()))
+        try:
+            cv.convert(str(dst.resolve()), start=0, end=None)
+        finally:
+            cv.close()
+        return "pdf2docx (GitHub: ArtifexSoftware/pdf2docx)"
+    except Exception as pdf2docx_err:
+        # Dự phòng bằng Microsoft Word mở PDF rồi lưu DOCX
+        try:
+            import win32com.client  # type: ignore
+            import pythoncom  # type: ignore
+
+            pythoncom.CoInitialize()
+            word = None
+            doc = None
+            try:
+                word = win32com.client.DispatchEx("Word.Application")
+                word.Visible = False
+                word.DisplayAlerts = 0
+                doc = word.Documents.Open(str(src.resolve()), ConfirmConversions=False, ReadOnly=True)
+                doc.SaveAs2(str(dst.resolve()), FileFormat=16)
+                return "Microsoft Word Native PDF Import"
+            finally:
+                if doc is not None:
+                    doc.Close(False)
+                if word is not None:
+                    word.Quit()
+                pythoncom.CoUninitialize()
+        except Exception as word_err:
+            raise RuntimeError(f"pdf2docx lỗi: {pdf2docx_err} | Word fallback lỗi: {word_err}")
+
+
+def handle_convert(req: dict):
+    action = req.get("action", "")
+
+    # Kiểm tra các engine đang sẵn sàng (không cần file đầu vào)
+    if action == "probe":
+        info = {
+            "python": sys.version.split()[0],
+            "engines": {},
+        }
+        for mod in ("fitz", "pdf2docx", "docx", "PIL", "img2pdf", "pypdf", "openpyxl", "pandas", "win32com", "ezdxf"):
+            try:
+                __import__(mod)
+                info["engines"][mod] = True
+            except Exception:
+                info["engines"][mod] = False
+        info["libreoffice"] = bool(find_libreoffice())
+        emit_json({"ok": True, **info})
+        return
+
+    files = [Path(p) for p in req.get("files", []) if p]
+    options = req.get("options") or {}
+    out_dir = req.get("outDir")
+
+    if not files:
+        fail("Chưa có tệp nào được chọn.")
+    for f in files:
+        if not f.exists():
+            fail(f"Không tìm thấy tệp: {f.name}")
+
+    target_dir = ensure_out_dir(out_dir, str(files[0]))
+    stem = files[0].stem
+
+    # 1. PDF -> Word (.docx)
+    if action == "pdf_to_docx":
+        dst = unique_path(target_dir, stem, ".docx")
+        engine = pdf_to_docx_native(files[0], dst)
+        ok(str(dst), engine)
+        return
+
+    # 2. Word (.doc/.docx/.rtf/.txt) -> PDF
+    if action == "word_to_pdf":
+        dst = unique_path(target_dir, stem, ".pdf")
+        try:
+            word_to_pdf_com(files[0], dst)
+            ok(str(dst), "Microsoft Word Native COM")
+            return
+        except Exception as word_err:
+            lo = find_libreoffice()
+            if lo:
+                import subprocess
+                subprocess.run([lo, "--headless", "--convert-to", "pdf", "--outdir", str(target_dir), str(files[0])], check=True)
+                ok(str(target_dir / f"{stem}.pdf"), "LibreOffice Headless")
+                return
+            fail("Cần Microsoft Word hoặc LibreOffice để chuyển Word → PDF chuẩn bố cục.", str(word_err))
+
+    # 3. Word (.doc) -> (.docx)
+    if action == "doc_to_docx":
+        dst = unique_path(target_dir, stem, ".docx")
+        doc_to_docx_com(files[0], dst)
+        ok(str(dst), "Microsoft Word Native COM")
+        return
+
+    # 4. Word (.docx/.txt) -> TXT
+    if action == "word_to_txt":
+        dst = unique_path(target_dir, stem, ".txt")
+        if files[0].suffix.lower() == ".docx":
+            from docx import Document  # type: ignore
+            d = Document(str(files[0]))
+            text = "\n".join(p.text for p in d.paragraphs)
+        else:
+            text = files[0].read_text(encoding="utf-8", errors="replace")
+        dst.write_text(text, encoding="utf-8")
+        ok(str(dst), "python-docx")
+        return
+
+    # 5. Excel (.xls/.xlsx/.csv) -> PDF
+    if action == "excel_to_pdf":
+        dst = unique_path(target_dir, stem, ".pdf")
+        excel_to_pdf_com(files[0], dst)
+        ok(str(dst), "Microsoft Excel Native COM")
+        return
+
+    # 6. Excel <-> CSV / XLSX / JSON
+    if action in ("excel_to_csv", "excel_to_xlsx", "excel_to_json"):
+        import pandas as pd  # type: ignore
+        src = files[0]
+        if src.suffix.lower() == ".csv":
+            df = pd.read_csv(src)
+        else:
+            df = pd.read_excel(src)
+        if action == "excel_to_csv":
+            dst = unique_path(target_dir, stem, ".csv")
+            df.to_csv(dst, index=False, encoding="utf-8-sig")
+        elif action == "excel_to_xlsx":
+            dst = unique_path(target_dir, f"{stem}-chuan", ".xlsx")
+            df.to_excel(dst, index=False, engine="openpyxl")
+        else:
+            dst = unique_path(target_dir, stem, ".json")
+            df.to_json(dst, orient="records", force_ascii=False, indent=2)
+        ok(str(dst), "pandas + openpyxl")
+        return
+
+    # 7. Ảnh -> PDF (giữ nguyên độ nét, hỗ trợ A4 dọc / ngang / vừa ảnh)
+    if action == "img_to_pdf":
+        import img2pdf  # type: ignore
+        from PIL import Image  # type: ignore
+
+        page_mode = options.get("pageSize", "a4_p")
+        temp_files: list[str] = []
+        rgb_paths: list[str] = []
+        try:
+            for f in files:
+                img = Image.open(f)
+                if img.mode in ("RGBA", "LA", "P"):
+                    bg = Image.new("RGB", img.size, (255, 255, 255))
+                    rgba = img.convert("RGBA")
+                    bg.paste(rgba, mask=rgba.split()[3])
+                    img = bg
+                elif img.mode != "RGB":
+                    img = img.convert("RGB")
+                tf = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
+                tf.close()
+                img.save(tf.name, format="JPEG", quality=95)
+                temp_files.append(tf.name)
+                rgb_paths.append(tf.name)
+
+            dst = unique_path(target_dir, stem if len(files) == 1 else f"{stem}-gop-{len(files)}-anh", ".pdf")
+            if page_mode == "a4_p":
+                layout = img2pdf.get_layout_fun((img2pdf.mm_to_pt(210), img2pdf.mm_to_pt(297)))
+                pdf_bytes = img2pdf.convert(rgb_paths, layout_fun=layout)
+            elif page_mode == "a4_l":
+                layout = img2pdf.get_layout_fun((img2pdf.mm_to_pt(297), img2pdf.mm_to_pt(210)))
+                pdf_bytes = img2pdf.convert(rgb_paths, layout_fun=layout)
+            else:
+                pdf_bytes = img2pdf.convert(rgb_paths)
+            dst.write_bytes(pdf_bytes)
+            ok(str(dst), "img2pdf + Pillow")
+            return
+        finally:
+            for tp in temp_files:
+                try:
+                    os.unlink(tp)
+                except Exception:
+                    pass
+
+    # 8. Đổi & nén ảnh (JPG / PNG / WEBP / BMP)
+    if action in ("img_to_jpg", "img_to_png", "img_to_webp"):
+        from PIL import Image  # type: ignore
+
+        fmt_map = {
+            "img_to_jpg": ("JPEG", ".jpg"),
+            "img_to_png": ("PNG", ".png"),
+            "img_to_webp": ("WEBP", ".webp"),
+        }
+        pil_fmt, ext = fmt_map[action]
+        quality = int(options.get("quality", 90))
+        max_w = int(options.get("maxWidth", 0))
+        outputs = []
+        for f in files:
+            img = Image.open(f)
+            if max_w > 0 and img.width > max_w:
+                new_h = int(img.height * max_w / img.width)
+                img = img.resize((max_w, new_h), Image.Resampling.LANCZOS)
+            if pil_fmt == "JPEG" and img.mode in ("RGBA", "LA", "P"):
+                bg = Image.new("RGB", img.size, (255, 255, 255))
+                rgba = img.convert("RGBA")
+                bg.paste(rgba, mask=rgba.split()[3])
+                img = bg
+            elif pil_fmt == "JPEG" and img.mode != "RGB":
+                img = img.convert("RGB")
+            dst = unique_path(target_dir, f.stem, ext)
+            if pil_fmt == "PNG":
+                img.save(dst, format=pil_fmt, optimize=True)
+            else:
+                img.save(dst, format=pil_fmt, quality=quality, optimize=True)
+            outputs.append(str(dst))
+        ok(outputs[0], "Pillow (PIL)", {"outputs": outputs, "count": len(outputs)})
+        return
+
+    # 9. PDF -> Ảnh (PNG/JPG) bằng PyMuPDF siêu nét 200 DPI
+    if action in ("pdf_to_png", "pdf_to_jpg"):
+        import fitz  # type: ignore
+
+        ext = ".png" if action == "pdf_to_png" else ".jpg"
+        dpi = int(options.get("dpi", 200))
+        out_folder = target_dir / f"{stem}_anh"
+        out_folder.mkdir(parents=True, exist_ok=True)
+        doc = fitz.open(str(files[0]))
+        outputs = []
+        for i, page in enumerate(doc):
+            pix = page.get_pixmap(dpi=dpi, alpha=False)
+            p_path = out_folder / f"{stem}_trang_{i + 1:03d}{ext}"
+            pix.save(str(p_path))
+            outputs.append(str(p_path))
+        doc.close()
+        ok(str(out_folder), f"PyMuPDF (fitz) @ {dpi} DPI", {"outputs": outputs, "count": len(outputs)})
+        return
+
+    # 10. PDF -> TXT bằng PyMuPDF
+    if action == "pdf_to_txt":
+        import fitz  # type: ignore
+
+        doc = fitz.open(str(files[0]))
+        chunks = [f"--- Trang {i + 1} ---\n{page.get_text('text').strip()}" for i, page in enumerate(doc)]
+        doc.close()
+        dst = unique_path(target_dir, stem, ".txt")
+        dst.write_text("\n\n".join(chunks), encoding="utf-8")
+        ok(str(dst), "PyMuPDF (fitz)")
+        return
+
+    # 11. Ghép PDF bằng pypdf
+    if action == "pdf_merge":
+        from pypdf import PdfWriter  # type: ignore
+
+        writer = PdfWriter()
+        for f in files:
+            writer.append(str(f))
+        dst = unique_path(target_dir, f"{stem}-da-ghep", ".pdf")
+        with open(dst, "wb") as fp:
+            writer.write(fp)
+        writer.close()
+        ok(str(dst), "pypdf (GitHub: py-pdf/pypdf)")
+        return
+
+    # 12. Tách trang PDF bằng pypdf
+    if action == "pdf_split":
+        from pypdf import PdfReader, PdfWriter  # type: ignore
+
+        reader = PdfReader(str(files[0]))
+        total = len(reader.pages)
+        range_spec = str(options.get("pageRange", "1"))
+        idxs = parse_page_ranges(range_spec, total)
+        if not idxs:
+            fail(f"Khoảng trang '{range_spec}' không hợp lệ (file có {total} trang).")
+        writer = PdfWriter()
+        for i in idxs:
+            writer.add_page(reader.pages[i])
+        safe_spec = range_spec.replace(" ", "").replace(",", "_")
+        dst = unique_path(target_dir, f"{stem}-trang-{safe_spec}", ".pdf")
+        with open(dst, "wb") as fp:
+            writer.write(fp)
+        ok(str(dst), "pypdf (GitHub: py-pdf/pypdf)", {"pages": len(idxs)})
+        return
+
+    # 13. Nén nhẹ PDF (giảm dung lượng gửi Zalo / nộp cổng dịch vụ công)
+    if action == "pdf_compress":
+        import fitz  # type: ignore
+        from PIL import Image  # type: ignore
+        import io
+
+        level = str(options.get("compressLevel", "medium"))
+        img_quality = 75 if level == "low" else 55 if level == "medium" else 35
+        max_dim = 1800 if level == "low" else 1400 if level == "medium" else 1000
+
+        src = files[0]
+        before_bytes = src.stat().st_size
+        doc = fitz.open(str(src))
+        seen_xrefs = set()
+        for page in doc:
+            for img_info in page.get_images(full=True):
+                xref = img_info[0]
+                if xref in seen_xrefs:
+                    continue
+                seen_xrefs.add(xref)
+                try:
+                    base = doc.extract_image(xref)
+                    if not base or not base.get("image"):
+                        continue
+                    pil_img = Image.open(io.BytesIO(base["image"])).convert("RGB")
+                    if max(pil_img.size) > max_dim:
+                        pil_img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+                    buf = io.BytesIO()
+                    pil_img.save(buf, format="JPEG", quality=img_quality, optimize=True)
+                    if len(buf.getvalue()) < len(base["image"]):
+                        page.replace_image(xref, stream=buf.getvalue())
+                except Exception:
+                    continue
+
+        dst = unique_path(target_dir, f"{stem}-da-nen", ".pdf")
+        doc.save(str(dst), garbage=4, deflate=True, clean=True)
+        doc.close()
+        after_bytes = dst.stat().st_size
+        saved_pct = round((1 - after_bytes / max(before_bytes, 1)) * 100, 1)
+        ok(
+            str(dst),
+            f"PyMuPDF Compress (giảm {saved_pct}%)",
+            {"beforeBytes": before_bytes, "afterBytes": after_bytes, "savedPct": saved_pct},
+        )
+        return
+
+    # 14. Xoay trang PDF (toàn bộ hoặc theo khoảng trang)
+    if action == "pdf_rotate":
+        from pypdf import PdfReader, PdfWriter  # type: ignore
+
+        angle = int(options.get("angle", 90))
+        range_spec = str(options.get("pageRange", "")).strip()
+        reader = PdfReader(str(files[0]))
+        total = len(reader.pages)
+        target_idxs = set(parse_page_ranges(range_spec, total)) if range_spec else set(range(total))
+        writer = PdfWriter()
+        for i, page in enumerate(reader.pages):
+            if i in target_idxs:
+                page.rotate(angle)
+            writer.add_page(page)
+        dst = unique_path(target_dir, f"{stem}-da-xoay", ".pdf")
+        with open(dst, "wb") as fp:
+            writer.write(fp)
+        ok(str(dst), f"pypdf Rotate ({angle}°)", {"pages": len(target_idxs)})
+        return
+
+    # 15. Đặt mật khẩu bảo vệ PDF (AES-256)
+    if action == "pdf_encrypt":
+        import fitz  # type: ignore
+
+        password = str(options.get("password", "")).strip()
+        if not password:
+            fail("Vui lòng nhập mật khẩu muốn đặt cho file PDF.")
+        doc = fitz.open(str(files[0]))
+        dst = unique_path(target_dir, f"{stem}-khoa-mat-khau", ".pdf")
+        doc.save(
+            str(dst),
+            encryption=fitz.PDF_ENCRYPT_AES_256,
+            owner_pw=password,
+            user_pw=password,
+            garbage=3,
+            deflate=True,
+        )
+        doc.close()
+        ok(str(dst), "PyMuPDF AES-256 Encryption")
+        return
+
+    # 16. Gỡ mật khẩu PDF (khi biết mật khẩu)
+    if action == "pdf_unlock":
+        import fitz  # type: ignore
+
+        password = str(options.get("password", ""))
+        doc = fitz.open(str(files[0]))
+        if doc.needs_pass:
+            if not doc.authenticate(password):
+                doc.close()
+                fail("Mật khẩu không đúng, không thể mở khóa file PDF này.")
+        dst = unique_path(target_dir, f"{stem}-da-mo-khoa", ".pdf")
+        doc.save(str(dst), encryption=fitz.PDF_ENCRYPT_NONE)
+        doc.close()
+        ok(str(dst), "PyMuPDF Decrypt")
+        return
+
+    # 17. Đóng dấu chữ mờ (Watermark) lên mọi trang PDF
+    if action == "pdf_watermark":
+        import fitz  # type: ignore
+
+        wm_text = str(options.get("watermarkText", "BẢN NHÁP")).strip() or "BẢN NHÁP"
+        opacity = float(options.get("opacity", 0.2))
+        doc = fitz.open(str(files[0]))
+        for page in doc:
+            rect = page.rect
+            cx, cy = rect.width / 2, rect.height / 2
+            fontsize = max(28, min(64, int(rect.width / max(len(wm_text) * 0.75, 5))))
+            page.insert_text(
+                fitz.Point(cx - fontsize * len(wm_text) * 0.24, cy + fontsize * 0.2),
+                wm_text,
+                fontsize=fontsize,
+                color=(0.55, 0.15, 0.12),
+                fill_opacity=opacity,
+                morph=(fitz.Point(cx, cy), fitz.Matrix(35)),
+                overlay=True,
+            )
+        dst = unique_path(target_dir, f"{stem}-watermark", ".pdf")
+        doc.save(str(dst), garbage=3, deflate=True)
+        doc.close()
+        ok(str(dst), "PyMuPDF Watermark")
+        return
+
+    # 18. Đánh số trang PDF (Trang 1 / N)
+    if action == "pdf_pagenumber":
+        import fitz  # type: ignore
+
+        doc = fitz.open(str(files[0]))
+        total = len(doc)
+        for i, page in enumerate(doc):
+            rect = page.rect
+            label = f"Trang {i + 1} / {total}"
+            page.insert_text(
+                fitz.Point(rect.width / 2 - 34, rect.height - 20),
+                label,
+                fontsize=10,
+                color=(0.25, 0.25, 0.25),
+                overlay=True,
+            )
+        dst = unique_path(target_dir, f"{stem}-danh-so-trang", ".pdf")
+        doc.save(str(dst), garbage=3, deflate=True)
+        doc.close()
+        ok(str(dst), "PyMuPDF Page Numbering", {"pages": total})
+        return
+
+    # 14. Xem nhanh & chuyển đổi bản vẽ CAD (DXF / DWG -> PDF / PNG / SVG)
+    if action == "cad_convert":
+        import base64
+        import subprocess
+        import ezdxf  # type: ignore
+        import matplotlib  # type: ignore
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt  # type: ignore
+        from ezdxf.addons.drawing import RenderContext, Frontend  # type: ignore
+        from ezdxf.addons.drawing.matplotlib import MatplotlibBackend  # type: ignore
+
+        src = files[0]
+        ext = src.suffix.lower()
+        out_fmt = str(options.get("format", "pdf")).lower()
+        dark_bg = bool(options.get("darkBg", False))
+        dpi = int(options.get("dpi", 200))
+
+        work_dxf = src
+        tmp_dir_obj = None
+        if ext == ".dwg":
+            # Ưu tiên LibreDWG (dwg2dxf.exe) đóng gói sẵn trong app — không cần cài AutoCAD hay ODA!
+            dwg2dxf = shutil.which("dwg2dxf")
+            exe_dir = Path(sys.executable).resolve().parent
+            script_dir = Path(__file__).resolve().parent
+            for cand_path in (
+                exe_dir.parent / "libredwg" / "dwg2dxf.exe",
+                exe_dir / "libredwg" / "dwg2dxf.exe",
+                script_dir.parent / "build" / "libredwg" / "dwg2dxf.exe",
+            ):
+                if cand_path.exists():
+                    dwg2dxf = str(cand_path)
+                    break
+
+            if dwg2dxf:
+                tmp_dir_obj = tempfile.TemporaryDirectory()
+                cand_dxf = Path(tmp_dir_obj.name) / f"{src.stem}.dxf"
+                env_copy = os.environ.copy()
+                env_copy["PATH"] = str(Path(dwg2dxf).parent) + os.pathsep + env_copy.get("PATH", "")
+                proc = subprocess.run(
+                    [dwg2dxf, "-y", "-o", str(cand_dxf), str(src)],
+                    capture_output=True,
+                    text=True,
+                    env=env_copy,
+                )
+                if cand_dxf.exists() and cand_dxf.stat().st_size > 0:
+                    work_dxf = cand_dxf
+                else:
+                    fail(
+                        "LibreDWG không chuyển được file .DWG này (có thể phiên bản AutoCAD quá mới hoặc file lỗi).",
+                        (proc.stderr or proc.stdout or "")[:500],
+                    )
+            else:
+                oda = None
+                for cand in (
+                    shutil.which("ODAFileConverter"),
+                    r"C:\Program Files\ODA\ODAFileConverter\ODAFileConverter.exe",
+                ):
+                    if cand and os.path.exists(cand):
+                        oda = cand
+                        break
+                if not oda:
+                    fail(
+                        "Không tìm thấy LibreDWG (dwg2dxf.exe) hoặc ODA File Converter để đổi .DWG sang .DXF."
+                    )
+                tmp_dir_obj = tempfile.TemporaryDirectory()
+                subprocess.run(
+                    [oda, str(src.parent), tmp_dir_obj.name, "ACAD2018", "DXF", "0", "1", src.name],
+                    check=True,
+                )
+                cand_dxf = Path(tmp_dir_obj.name) / f"{src.stem}.dxf"
+                if not cand_dxf.exists():
+                    fail("Không chuyển được DWG sang DXF bằng ODA File Converter.")
+                work_dxf = cand_dxf
+
+        try:
+            doc = ezdxf.readfile(str(work_dxf))
+            msp = doc.modelspace()
+            layers = [layer.dxf.name for layer in doc.layers]
+            entity_count = len(msp)
+
+            # Đọc cấu hình nâng cao: lọc Layer + tự zoom sát cụm chính + cắt vùng thủ công
+            hidden_layers = set(options.get("hiddenLayers") or [])
+            smart_zoom = bool(options.get("smartZoom", True))
+            crop_box = options.get("cropBox")  # [x0, y0, x1, y1] theo tỉ lệ 0..1 (gốc trên-trái)
+
+            # Ẩn/hiện layer theo người dùng chọn
+            for layer in doc.layers:
+                if layer.dxf.name in hidden_layers:
+                    layer.off()
+                else:
+                    layer.on()
+
+            fig = plt.figure(figsize=(11.69, 8.27), dpi=dpi)
+            ax = fig.add_axes([0, 0, 1, 1])
+            bg_color = "#111820" if dark_bg else "#FFFFFF"
+            fig.patch.set_facecolor(bg_color)
+            ax.set_facecolor(bg_color)
+
+            ctx = RenderContext(doc)
+            backend = MatplotlibBackend(ax)
+            Frontend(ctx, backend).draw_layout(msp, finalize=True)
+
+            # Lưu lại giới hạn hiện tại sau khi vẽ xong
+            cur_xlim = ax.get_xlim()
+            cur_ylim = ax.get_ylim()
+
+            # Smart Auto-Zoom: loại bỏ các đối tượng rác nằm xa bản vẽ chính bằng IQR / Percentile
+            if smart_zoom:
+                try:
+                    import numpy as np  # type: ignore
+                    from ezdxf import bbox as ez_bbox  # type: ignore
+
+                    xs, ys = [], []
+                    for e in msp:
+                        try:
+                            if e.dxf.hasattr("layer") and e.dxf.layer in hidden_layers:
+                                continue
+                            b = ez_bbox.extents([e], fast=True)
+                            if b.has_data:
+                                cx = (b.extmin.x + b.extmax.x) / 2.0
+                                cy = (b.extmin.y + b.extmax.y) / 2.0
+                                xs.append(cx)
+                                ys.append(cy)
+                        except Exception:
+                            continue
+                    if len(xs) >= 8:
+                        x_arr = np.array(xs, dtype=float)
+                        y_arr = np.array(ys, dtype=float)
+                        q1x, q3x = np.percentile(x_arr, [15, 85])
+                        q1y, q3y = np.percentile(y_arr, [15, 85])
+                        iqrx = max(q3x - q1x, 1e-6)
+                        iqry = max(q3y - q1y, 1e-6)
+                        # Giữ lại cụm đối tượng chính, loại bỏ điểm rác ở xa
+                        mask = (
+                            (x_arr >= q1x - 2.5 * iqrx)
+                            & (x_arr <= q3x + 2.5 * iqrx)
+                            & (y_arr >= q1y - 2.5 * iqry)
+                            & (y_arr <= q3y + 2.5 * iqry)
+                        )
+                        if mask.sum() >= 3:
+                            x_lo, x_hi = float(x_arr[mask].min()), float(x_arr[mask].max())
+                            y_lo, y_hi = float(y_arr[mask].min()), float(y_arr[mask].max())
+                            if x_hi > x_lo and y_hi > y_lo:
+                                pad_x = (x_hi - x_lo) * 0.06
+                                pad_y = (y_hi - y_lo) * 0.06
+                                cur_xlim = (x_lo - pad_x, x_hi + pad_x)
+                                cur_ylim = (y_lo - pad_y, y_hi + pad_y)
+                                ax.set_xlim(*cur_xlim)
+                                ax.set_ylim(*cur_ylim)
+                                ax.set_aspect("equal", adjustable="box")
+                except Exception:
+                    pass
+
+            # Nếu người dùng kéo khung cắt thủ công (cropBox = [left, top, right, bottom] tỉ lệ 0..1)
+            if isinstance(crop_box, list) and len(crop_box) == 4:
+                try:
+                    c_left, c_top, c_right, c_bottom = [float(v) for v in crop_box]
+                    x0, x1 = cur_xlim
+                    y0, y1 = cur_ylim
+                    nx0 = x0 + (x1 - x0) * c_left
+                    nx1 = x0 + (x1 - x0) * c_right
+                    # Trên ảnh Y chạy từ trên xuống dưới, trong matplotlib Y chạy từ dưới lên trên
+                    ny1 = y1 - (y1 - y0) * c_top
+                    ny0 = y1 - (y1 - y0) * c_bottom
+                    if nx1 > nx0 and ny1 > ny0:
+                        ax.set_xlim(nx0, nx1)
+                        ax.set_ylim(ny0, ny1)
+                        ax.set_aspect("equal", adjustable="box")
+                except Exception:
+                    pass
+
+            # Xuất SVG Vector cho xem trước để phóng to 1200% vẫn sắc nét từng nét mảnh (không vỡ hạt!)
+            if out_fmt == "preview":
+                svg_path = Path(tempfile.gettempdir()) / f"tl_cad_prev_{os.getpid()}.svg"
+                fig.savefig(str(svg_path), format="svg", facecolor=bg_color, bbox_inches="tight", pad_inches=0.04)
+                b64 = base64.b64encode(svg_path.read_bytes()).decode("ascii")
+                try:
+                    svg_path.unlink()
+                except Exception:
+                    pass
+                plt.close(fig)
+                ok(
+                    "",
+                    "ezdxf SVG Vector (GitHub: mozman/ezdxf)",
+                    {
+                        "preview": f"data:image/svg+xml;base64,{b64}",
+                        "layers": layers[:40],
+                        "entityCount": entity_count,
+                    },
+                )
+                return
+
+            ext_out = f".{out_fmt}" if out_fmt in ("pdf", "png", "svg") else ".pdf"
+            dst = unique_path(target_dir, f"{stem}_CAD", ext_out)
+            fig.savefig(str(dst), dpi=dpi, facecolor=bg_color, bbox_inches="tight", pad_inches=0.08)
+
+            # Kèm preview SVG Vector nét tuyệt đối
+            svg_path = Path(tempfile.gettempdir()) / f"tl_cad_prev_{os.getpid()}.svg"
+            fig.savefig(str(svg_path), format="svg", facecolor=bg_color, bbox_inches="tight", pad_inches=0.04)
+            b64 = base64.b64encode(svg_path.read_bytes()).decode("ascii")
+            try:
+                svg_path.unlink()
+            except Exception:
+                pass
+            plt.close(fig)
+
+            ok(
+                str(dst),
+                "ezdxf (GitHub: mozman/ezdxf)",
+                {
+                    "preview": f"data:image/svg+xml;base64,{b64}",
+                    "layers": layers[:40],
+                    "entityCount": entity_count,
+                },
+            )
+            return
+        finally:
+            if tmp_dir_obj is not None:
+                tmp_dir_obj.cleanup()
+
+    fail(f"Chưa hỗ trợ tác vụ: {action}")
+
+
+def main():
+    if len(sys.argv) < 2:
+        fail("Thiếu đường dẫn file cấu hình JSON.")
+    req_path = sys.argv[1]
+    try:
+        req = json.loads(Path(req_path).read_text(encoding="utf-8-sig"))
+        handle_convert(req)
+    except Exception as exc:
+        fail(str(exc), traceback.format_exc())
+
+
+if __name__ == "__main__":
+    main()
