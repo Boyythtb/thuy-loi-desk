@@ -6,12 +6,6 @@ const os = require('os');
 const path = require('path');
 const wifiShare = require('./wifi_share.cjs');
 const diskCleaner = require('./disk_cleaner.cjs');
-const patchUpdater = require('./patch_updater.cjs');
-const pkgInfo = require('../package.json');
-
-const CURRENT_ENGINE_VERSION = String(pkgInfo.engineVersion || '1');
-let pendingPatch = null; // { manifest, downloadedPath, mode: 'patch' }
-let updateMode = 'full'; // 'patch' | 'full'
 
 let mainWindow = null;
 let tray = null;
@@ -227,137 +221,26 @@ function registerIpcHandlers() {
     if (!app.isPackaged) {
       return { ok: false, error: 'Chế độ dev không tự kiểm tra cập nhật GitHub.' };
     }
-    return runSmartUpdateCheck();
+    try {
+      await autoUpdater.checkForUpdates();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    }
   });
   ipcMain.handle('updater-download', async () => {
     try {
-      if (updateMode === 'patch' && pendingPatch?.manifest) {
-        sendUpdateState({
-          status: 'downloading',
-          mode: 'patch',
-          latestVersion: pendingPatch.manifest.version,
-          percent: 0,
-          transferred: 0,
-          total: pendingPatch.manifest.asarSize || 0,
-        });
-        const downloadedPath = await patchUpdater.downloadPatchFile(
-          pendingPatch.manifest,
-          (p) => {
-            sendUpdateState({
-              status: 'downloading',
-              mode: 'patch',
-              latestVersion: pendingPatch.manifest.version,
-              ...p,
-            });
-          }
-        );
-        pendingPatch.downloadedPath = downloadedPath;
-        sendUpdateState({
-          status: 'downloaded',
-          mode: 'patch',
-          latestVersion: pendingPatch.manifest.version,
-          percent: 100,
-          total: pendingPatch.manifest.asarSize || 0,
-        });
-        return { ok: true };
-      }
       await autoUpdater.downloadUpdate();
       return { ok: true };
     } catch (err) {
-      sendUpdateState({ status: 'error', message: err?.message || String(err) });
       return { ok: false, error: err?.message || String(err) };
     }
   });
   ipcMain.handle('updater-install', async () => {
-    if (updateMode === 'patch' && pendingPatch?.downloadedPath) {
-      try {
-        const targetAsar = path.join(process.resourcesPath, 'app.asar');
-        const exePath = app.getPath('exe');
-        patchUpdater.applyPatchAndRestart(
-          pendingPatch.downloadedPath,
-          targetAsar,
-          exePath,
-          process.pid
-        );
-        isQuitting = true;
-        wifiShare.stopWifiShare();
-        app.quit();
-        return;
-      } catch (err) {
-        sendUpdateState({ status: 'error', message: err?.message || String(err) });
-        return;
-      }
-    }
     isQuitting = true;
-    // isSilent = false -> hiện thanh tiến trình NSIS cài đặt nâng cấp khi cập nhật gói đầy đủ
-    autoUpdater.quitAndInstall(false, true);
+    // isSilent = true, isForceRunAfter = true -> tự cài đè vào đúng thư mục cũ và mở lại app, không hỏi chọn ổ
+    autoUpdater.quitAndInstall(true, true);
   });
-}
-
-function notifyUpdateAvailable(version, isPatch) {
-  if (Notification.isSupported()) {
-    const n = new Notification({
-      title: `Có bản cập nhật mới v${version}!`,
-      body: isPatch
-        ? 'Bản cập nhật nhanh (~vài MB, không cần cài lại). Bấm để mở và cập nhật ngay.'
-        : 'Bấm vào đây để mở ThủyLợi Desk và tải nâng cấp ngay.',
-      icon: path.join(__dirname, '..', 'build', 'icon.png'),
-    });
-    n.on('click', () => {
-      if (mainWindow) {
-        if (mainWindow.isMinimized()) mainWindow.restore();
-        mainWindow.show();
-        mainWindow.setAlwaysOnTop(true);
-        mainWindow.focus();
-        mainWindow.setAlwaysOnTop(false);
-      }
-    });
-    n.show();
-  }
-}
-
-async function runSmartUpdateCheck() {
-  sendUpdateState({ status: 'checking' });
-  try {
-    const manifest = await patchUpdater.fetchPatchManifest();
-    const cmp = patchUpdater.compareVersions(manifest.version, app.getVersion());
-    if (cmp <= 0) {
-      pendingPatch = null;
-      updateMode = 'full';
-      sendUpdateState({ status: 'not-available' });
-      return { ok: true };
-    }
-    // Chỉ dùng cập nhật nhanh app.asar khi engineVersion KHÔNG thay đổi
-    const canPatch =
-      String(manifest.engineVersion || '1') === CURRENT_ENGINE_VERSION &&
-      Boolean(manifest.asarName) &&
-      fs.existsSync(path.join(process.resourcesPath, 'app.asar'));
-
-    if (canPatch) {
-      pendingPatch = { manifest, downloadedPath: null, mode: 'patch' };
-      updateMode = 'patch';
-      sendUpdateState({
-        status: 'available',
-        mode: 'patch',
-        latestVersion: manifest.version,
-        total: manifest.asarSize || 0,
-        notes: manifest.notes || '',
-      });
-      notifyUpdateAvailable(manifest.version, true);
-      return { ok: true };
-    }
-  } catch {
-    // Nếu chưa có app-patch.json hoặc lỗi mạng -> tự quay về electron-updater chuẩn
-  }
-
-  pendingPatch = null;
-  updateMode = 'full';
-  try {
-    await autoUpdater.checkForUpdates();
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
 }
 
 function sendUpdateState(payload) {
@@ -377,8 +260,24 @@ function setupAutoUpdater() {
     sendUpdateState({ status: 'checking' });
   });
   autoUpdater.on('update-available', (info) => {
-    sendUpdateState({ status: 'available', mode: 'full', latestVersion: info.version });
-    notifyUpdateAvailable(info.version, false);
+    sendUpdateState({ status: 'available', latestVersion: info.version });
+    if (Notification.isSupported()) {
+      const n = new Notification({
+        title: `Có bản cập nhật mới v${info.version}!`,
+        body: 'Bấm vào đây để mở ThủyLợi Desk và tải nâng cấp ngay.',
+        icon: path.join(__dirname, '..', 'build', 'icon.png'),
+      });
+      n.on('click', () => {
+        if (mainWindow) {
+          if (mainWindow.isMinimized()) mainWindow.restore();
+          mainWindow.show();
+          mainWindow.setAlwaysOnTop(true);
+          mainWindow.focus();
+          mainWindow.setAlwaysOnTop(false);
+        }
+      });
+      n.show();
+    }
   });
   autoUpdater.on('update-not-available', () => {
     sendUpdateState({ status: 'not-available' });
@@ -386,7 +285,6 @@ function setupAutoUpdater() {
   autoUpdater.on('download-progress', (p) => {
     sendUpdateState({
       status: 'downloading',
-      mode: 'full',
       percent: p.percent,
       bytesPerSecond: p.bytesPerSecond,
       transferred: p.transferred,
@@ -394,7 +292,7 @@ function setupAutoUpdater() {
     });
   });
   autoUpdater.on('update-downloaded', (info) => {
-    sendUpdateState({ status: 'downloaded', mode: 'full', latestVersion: info.version, percent: 100 });
+    sendUpdateState({ status: 'downloaded', latestVersion: info.version, percent: 100 });
   });
   autoUpdater.on('error', (err) => {
     sendUpdateState({ status: 'error', message: err?.message || String(err) });
@@ -402,11 +300,11 @@ function setupAutoUpdater() {
 
   if (app.isPackaged) {
     setTimeout(() => {
-      runSmartUpdateCheck().catch(() => {});
+      autoUpdater.checkForUpdates().catch(() => {});
     }, 5000);
     // Tự kiểm tra lại mỗi 2 tiếng nếu app đang chạy ngầm ở khay đồng hồ
     setInterval(() => {
-      runSmartUpdateCheck().catch(() => {});
+      autoUpdater.checkForUpdates().catch(() => {});
     }, 2 * 60 * 60 * 1000);
   }
 }

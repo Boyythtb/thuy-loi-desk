@@ -99,14 +99,12 @@ export interface SystemSettingsState {
 
 export interface UpdateState {
   status: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error';
-  mode?: 'patch' | 'full';
   currentVersion: string;
   latestVersion?: string;
   percent?: number;
   bytesPerSecond?: number;
   transferred?: number;
   total?: number;
-  notes?: string;
   message?: string;
 }
 
