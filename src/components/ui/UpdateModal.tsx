@@ -22,6 +22,8 @@ export function UpdateModal({
   }
 
   const pct = Math.max(0, Math.min(100, Math.round(state.percent ?? 0)));
+  const isPatch = state.mode === 'patch';
+  const sizeLabel = state.total ? ` (~${formatMB(state.total)})` : '';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -52,12 +54,21 @@ export function UpdateModal({
               {state.status === 'downloaded' && `Đã tải xong bản v${state.latestVersion || ''}!`}
             </h3>
             <p className="text-xs text-ink-muted mt-0.5">
-              {state.status === 'available' &&
+              {state.status === 'available' && isPatch && (
+                <>
+                  Cập nhật nhanh phần thay đổi{sizeLabel} — không cài lại toàn bộ. Phiên bản hiện tại: v{state.currentVersion}. Dữ liệu cũ giữ nguyên 100%.
+                </>
+              )}
+              {state.status === 'available' && !isPatch &&
                 `Phiên bản hiện tại: v${state.currentVersion}. Toàn bộ dữ liệu cũ của bạn sẽ được giữ nguyên 100%.`}
               {state.status === 'downloading' &&
-                'Vui lòng đợi trong giây lát. Tải xong ứng dụng sẽ tự chạy trình cài đặt nâng cấp.'}
+                (isPatch
+                  ? 'Đang tải gói cập nhật nhanh... Sẽ hoàn tất chỉ trong vài giây.'
+                  : 'Vui lòng đợi trong giây lát. Tải xong ứng dụng sẽ tự chạy trình cài đặt nâng cấp.')}
               {state.status === 'downloaded' &&
-                'Bấm "Cập nhật ngay" để chạy trình cài đặt nâng cấp và tự mở lại app.'}
+                (isPatch
+                  ? 'Bấm "Cập nhật nhanh & Mở lại" — app chỉ thay đúng phần mới trong 2 giây.'
+                  : 'Bấm "Cập nhật ngay" để chạy trình cài đặt nâng cấp và tự mở lại app.')}
             </p>
           </div>
         </div>
@@ -106,7 +117,9 @@ export function UpdateModal({
               className="btn-hydro w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
-              <span>Cài đặt nâng cấp &amp; Khởi động lại</span>
+              <span>
+                {isPatch ? 'Cập nhật nhanh & Khởi động lại' : 'Cài đặt nâng cấp & Khởi động lại'}
+              </span>
             </button>
           )}
         </div>
