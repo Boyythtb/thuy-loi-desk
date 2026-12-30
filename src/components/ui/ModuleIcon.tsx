@@ -3,6 +3,7 @@ import {
   Sparkles,
   RefreshCw,
   GitCompareArrows,
+  Languages,
   Wifi,
   DraftingCompass,
   HardDrive,
@@ -31,6 +32,8 @@ export function ModuleIcon({
       return <RefreshCw className={className} />;
     case 'GitCompareArrows':
       return <GitCompareArrows className={className} />;
+    case 'Languages':
+      return <Languages className={className} />;
     case 'Wifi':
       return <Wifi className={className} />;
     case 'DraftingCompass':

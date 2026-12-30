@@ -10,6 +10,7 @@ export interface ModuleConfig {
     | 'Sparkles'
     | 'RefreshCw'
     | 'GitCompareArrows'
+    | 'Languages'
     | 'Wifi'
     | 'DraftingCompass'
     | 'HardDrive'
@@ -73,6 +74,14 @@ export const APP_MODULES: ModuleConfig[] = [
     shortLabel: 'So sánh',
     description: 'Tô màu đỏ/xanh chỗ thêm, xóa, sửa giữa bản cũ & bản mới',
     iconName: 'GitCompareArrows',
+    group: 'Văn phòng & Tin học',
+  },
+  {
+    id: 'doc_translator',
+    label: 'Dịch tài liệu AI',
+    shortLabel: 'Dịch file',
+    description: 'Dịch Word, Excel, PDF giữ nguyên bảng biểu & bố cục (hỗ trợ song ngữ)',
+    iconName: 'Languages',
     group: 'Văn phòng & Tin học',
   },
   {

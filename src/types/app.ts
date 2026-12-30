@@ -3,6 +3,7 @@ export type ModuleId =
   | 'ai_assistant'
   | 'file_converter'
   | 'doc_compare'
+  | 'doc_translator'
   | 'wifi_share'
   | 'cad_viewer'
   | 'disk_cleaner'

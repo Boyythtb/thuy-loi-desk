@@ -27,6 +27,7 @@ import { AttendanceView } from './components/modules/AttendanceView';
 import { ConverterView } from './components/modules/ConverterView';
 import { FileConverterView } from './components/modules/FileConverterView';
 import { DocCompareView } from './components/modules/DocCompareView';
+import { DocTranslatorView } from './components/modules/DocTranslatorView';
 import { WifiShareView } from './components/modules/WifiShareView';
 import { CadViewerView } from './components/modules/CadViewerView';
 import { DiskCleanerView } from './components/modules/DiskCleanerView';
@@ -520,6 +521,9 @@ export function App() {
               )}
               {activeModule === 'doc_compare' && (
                 <DocCompareView notify={notify} />
+              )}
+              {activeModule === 'doc_translator' && (
+                <DocTranslatorView aiSettings={db.settings.ai} notify={notify} />
               )}
               {activeModule === 'wifi_share' && (
                 <WifiShareView notify={notify} />
