@@ -2,6 +2,7 @@ import {
   LayoutDashboard,
   Sparkles,
   RefreshCw,
+  GitCompareArrows,
   Wifi,
   DraftingCompass,
   HardDrive,
@@ -28,6 +29,8 @@ export function ModuleIcon({
       return <Sparkles className={className} />;
     case 'RefreshCw':
       return <RefreshCw className={className} />;
+    case 'GitCompareArrows':
+      return <GitCompareArrows className={className} />;
     case 'Wifi':
       return <Wifi className={className} />;
     case 'DraftingCompass':

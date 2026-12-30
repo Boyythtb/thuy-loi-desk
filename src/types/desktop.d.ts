@@ -11,6 +11,12 @@ export interface NativeConvertPayload {
   options?: Record<string, unknown>;
 }
 
+export interface DiffRow {
+  type: 'equal' | 'insert' | 'delete' | 'replace';
+  old: string;
+  new: string;
+}
+
 export interface NativeConvertResult {
   ok: boolean;
   output?: string;
@@ -22,6 +28,15 @@ export interface NativeConvertResult {
   entityCount?: number;
   translatedCount?: number;
   totalCount?: number;
+  diffRows?: DiffRow[];
+  totalRows?: number;
+  addedCount?: number;
+  removedCount?: number;
+  changedCount?: number;
+  sameCount?: number;
+  similarityPct?: number;
+  oldName?: string;
+  newName?: string;
   engine?: string;
   error?: string;
   detail?: string;

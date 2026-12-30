@@ -2,6 +2,7 @@ export type ModuleId =
   | 'dashboard'
   | 'ai_assistant'
   | 'file_converter'
+  | 'doc_compare'
   | 'wifi_share'
   | 'cad_viewer'
   | 'disk_cleaner'

@@ -9,6 +9,7 @@ export interface ModuleConfig {
     | 'LayoutDashboard'
     | 'Sparkles'
     | 'RefreshCw'
+    | 'GitCompareArrows'
     | 'Wifi'
     | 'DraftingCompass'
     | 'HardDrive'
@@ -62,8 +63,16 @@ export const APP_MODULES: ModuleConfig[] = [
     id: 'file_converter',
     label: 'Chuyển đổi file & PDF',
     shortLabel: 'Đổi file',
-    description: 'PDF ↔ Word/Excel/Ảnh, Ghép/Tách PDF bằng engine thật trên máy',
+    description: 'PDF ↔ Word/Excel/Ảnh, Quét phẳng CamScanner, công cụ PDF offline',
     iconName: 'RefreshCw',
+    group: 'Văn phòng & Tin học',
+  },
+  {
+    id: 'doc_compare',
+    label: 'So sánh Word / PDF',
+    shortLabel: 'So sánh',
+    description: 'Tô màu đỏ/xanh chỗ thêm, xóa, sửa giữa bản cũ & bản mới',
+    iconName: 'GitCompareArrows',
     group: 'Văn phòng & Tin học',
   },
   {

@@ -619,6 +619,272 @@ def handle_convert(req: dict):
         ok(str(dst), "PyMuPDF Page Numbering", {"pages": total})
         return
 
+    # 19. Quét & làm phẳng giấy tờ kiểu CamScanner (OpenCV — đã có sẵn 0 MB!)
+    if action in ("img_scan_pdf", "img_scan_jpg"):
+        import cv2  # type: ignore
+        import numpy as np  # type: ignore
+        import img2pdf  # type: ignore
+        from PIL import Image  # type: ignore
+
+        enhance_mode = str(options.get("scanMode", "color"))  # "color" | "gray" | "bw"
+        auto_crop = bool(options.get("autoCrop", True))
+
+        def order_points(pts):
+            rect = np.zeros((4, 2), dtype="float32")
+            s = pts.sum(axis=1)
+            rect[0] = pts[np.argmin(s)]
+            rect[2] = pts[np.argmax(s)]
+            diff = np.diff(pts, axis=1)
+            rect[1] = pts[np.argmin(diff)]
+            rect[3] = pts[np.argmax(diff)]
+            return rect
+
+        def four_point_transform(image, pts):
+            rect = order_points(pts)
+            (tl, tr, br, bl) = rect
+            width_a = np.linalg.norm(br - bl)
+            width_b = np.linalg.norm(tr - tl)
+            max_w = max(int(max(width_a, width_b)), 100)
+            height_a = np.linalg.norm(tr - br)
+            height_b = np.linalg.norm(tl - bl)
+            max_h = max(int(max(height_a, height_b)), 100)
+            dst_pts = np.array(
+                [[0, 0], [max_w - 1, 0], [max_w - 1, max_h - 1], [0, max_h - 1]],
+                dtype="float32",
+            )
+            m = cv2.getPerspectiveTransform(rect, dst_pts)
+            return cv2.warpPerspective(image, m, (max_w, max_h))
+
+        def detect_document_quad(bgr):
+            h, w = bgr.shape[:2]
+            scale = 800.0 / max(h, w) if max(h, w) > 800 else 1.0
+            small = cv2.resize(bgr, (int(w * scale), int(h * scale)))
+            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+            gray = cv2.GaussianBlur(gray, (5, 5), 0)
+            edged = cv2.Canny(gray, 50, 160)
+            kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+            edged = cv2.dilate(edged, kernel, iterations=1)
+            contours, _ = cv2.findContours(edged, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+            contours = sorted(contours, key=cv2.contourArea, reverse=True)[:8]
+            min_area = (small.shape[0] * small.shape[1]) * 0.18
+            for c in contours:
+                area = cv2.contourArea(c)
+                if area < min_area:
+                    continue
+                peri = cv2.arcLength(c, True)
+                approx = cv2.approxPolyDP(c, 0.025 * peri, True)
+                if len(approx) == 4:
+                    return approx.reshape(4, 2).astype("float32") / scale
+            return None
+
+        def enhance_scan(bgr):
+            # Khử bóng đèn / làm trắng nền giấy bằng phép chia background illumination
+            if enhance_mode == "bw":
+                gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+                bg = cv2.GaussianBlur(gray, (0, 0), sigmaX=25, sigmaY=25)
+                norm = cv2.divide(gray, np.maximum(bg, 1), scale=255)
+                bw = cv2.adaptiveThreshold(
+                    norm, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 21, 11
+                )
+                return cv2.cvtColor(bw, cv2.COLOR_GRAY2BGR)
+            if enhance_mode == "gray":
+                gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+                bg = cv2.GaussianBlur(gray, (0, 0), sigmaX=31, sigmaY=31)
+                norm = cv2.divide(gray, np.maximum(bg, 1), scale=255)
+                # Tăng tương phản nhẹ để chữ rõ đậm
+                norm = cv2.convertScaleAbs(norm, alpha=1.18, beta=-12)
+                return cv2.cvtColor(norm, cv2.COLOR_GRAY2BGR)
+            # Chế độ màu giữ chữ ký/con dấu đỏ nhưng làm trắng nền giấy
+            lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+            l, a, b = cv2.split(lab)
+            bg = cv2.GaussianBlur(l, (0, 0), sigmaX=35, sigmaY=35)
+            l_norm = cv2.divide(l, np.maximum(bg, 1), scale=250)
+            l_norm = np.clip(l_norm.astype(np.float32) * 1.06 - 4, 0, 255).astype(np.uint8)
+            merged = cv2.merge((l_norm, a, b))
+            out = cv2.cvtColor(merged, cv2.COLOR_LAB2BGR)
+            # Làm nét nhẹ (unsharp mask)
+            blur = cv2.GaussianBlur(out, (0, 0), 1.2)
+            return cv2.addWeighted(out, 1.35, blur, -0.35, 0)
+
+        temp_files: list[str] = []
+        outputs: list[str] = []
+        cropped_count = 0
+        try:
+            for f in files:
+                # Đọc ảnh an toàn với đường dẫn tiếng Việt
+                raw_bytes = np.fromfile(str(f), dtype=np.uint8)
+                bgr = cv2.imdecode(raw_bytes, cv2.IMREAD_COLOR)
+                if bgr is None:
+                    fail(f"Không đọc được ảnh: {f.name}")
+                if auto_crop:
+                    quad = detect_document_quad(bgr)
+                    if quad is not None:
+                        bgr = four_point_transform(bgr, quad)
+                        cropped_count += 1
+                scanned = enhance_scan(bgr)
+                if action == "img_scan_jpg":
+                    dst = unique_path(target_dir, f"{f.stem}-scan", ".jpg")
+                    ok_enc, enc_buf = cv2.imencode(".jpg", scanned, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+                    if not ok_enc:
+                        fail(f"Không xuất được ảnh scan: {f.name}")
+                    enc_buf.tofile(str(dst))
+                    outputs.append(str(dst))
+                else:
+                    tf = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
+                    tf.close()
+                    cv2.imencode(".jpg", scanned, [int(cv2.IMWRITE_JPEG_QUALITY), 92])[1].tofile(tf.name)
+                    temp_files.append(tf.name)
+
+            if action == "img_scan_jpg":
+                ok(
+                    outputs[0],
+                    f"OpenCV DocScanner (tự cắt phẳng {cropped_count}/{len(files)} ảnh)",
+                    {"outputs": outputs, "count": len(outputs)},
+                )
+                return
+
+            dst = unique_path(
+                target_dir,
+                f"{stem}-scan" if len(files) == 1 else f"{stem}-scan-{len(files)}-trang",
+                ".pdf",
+            )
+            layout = img2pdf.get_layout_fun((img2pdf.mm_to_pt(210), img2pdf.mm_to_pt(297)))
+            pdf_bytes = img2pdf.convert(temp_files, layout_fun=layout)
+            dst.write_bytes(pdf_bytes)
+            ok(
+                str(dst),
+                f"OpenCV DocScanner + img2pdf (tự cắt phẳng {cropped_count}/{len(files)} ảnh)",
+                {"count": len(files)},
+            )
+            return
+        finally:
+            for tp in temp_files:
+                try:
+                    os.unlink(tp)
+                except Exception:
+                    pass
+
+    # 20. So sánh 2 file Word (.docx) / PDF / TXT tìm điểm khác nhau
+    if action == "doc_compare":
+        import difflib
+        import html as html_lib
+
+        if len(files) < 2:
+            fail("Cần chọn đủ 2 tệp (Bản cũ và Bản mới) để so sánh.")
+
+        def extract_lines(p: Path) -> list[str]:
+            ext = p.suffix.lower()
+            if ext == ".pdf":
+                import fitz  # type: ignore
+
+                d = fitz.open(str(p))
+                lines_out: list[str] = []
+                for idx, page in enumerate(d):
+                    txt = page.get_text("text") or ""
+                    for ln in txt.splitlines():
+                        s = " ".join(ln.split())
+                        if s:
+                            lines_out.append(s)
+                d.close()
+                return lines_out
+            if ext == ".docx":
+                from docx import Document  # type: ignore
+
+                d = Document(str(p))
+                lines_out = []
+                for para in d.paragraphs:
+                    s = " ".join(para.text.split())
+                    if s:
+                        lines_out.append(s)
+                seen_cells = set()
+                for tbl in d.tables:
+                    for row in tbl.rows:
+                        row_vals = []
+                        for cell in row.cells:
+                            cid = id(cell._tc)
+                            if cid in seen_cells:
+                                continue
+                            seen_cells.add(cid)
+                            t = " ".join(cell.text.split())
+                            if t:
+                                row_vals.append(t)
+                        if row_vals:
+                            lines_out.append(" | ".join(row_vals))
+                return lines_out
+            raw = p.read_text(encoding="utf-8", errors="replace")
+            return [" ".join(ln.split()) for ln in raw.splitlines() if ln.strip()]
+
+        old_path, new_path = files[0], files[1]
+        old_lines = extract_lines(old_path)
+        new_lines = extract_lines(new_path)
+
+        sm = difflib.SequenceMatcher(None, old_lines, new_lines)
+        diff_rows = []
+        added_count = 0
+        removed_count = 0
+        changed_count = 0
+        same_count = 0
+
+        for tag, i1, i2, j1, j2 in sm.get_opcodes():
+            if tag == "equal":
+                for k in range(i2 - i1):
+                    same_count += 1
+                    diff_rows.append({"type": "equal", "old": old_lines[i1 + k], "new": new_lines[j1 + k]})
+            elif tag == "delete":
+                for k in range(i2 - i1):
+                    removed_count += 1
+                    diff_rows.append({"type": "delete", "old": old_lines[i1 + k], "new": ""})
+            elif tag == "insert":
+                for k in range(j2 - j1):
+                    added_count += 1
+                    diff_rows.append({"type": "insert", "old": "", "new": new_lines[j1 + k]})
+            elif tag == "replace":
+                pair_max = max(i2 - i1, j2 - j1)
+                for k in range(pair_max):
+                    o_txt = old_lines[i1 + k] if i1 + k < i2 else ""
+                    n_txt = new_lines[j1 + k] if j1 + k < j2 else ""
+                    if o_txt and n_txt:
+                        changed_count += 1
+                        diff_rows.append({"type": "replace", "old": o_txt, "new": n_txt})
+                    elif o_txt:
+                        removed_count += 1
+                        diff_rows.append({"type": "delete", "old": o_txt, "new": ""})
+                    else:
+                        added_count += 1
+                        diff_rows.append({"type": "insert", "old": "", "new": n_txt})
+
+        # Giới hạn JSON trả về giao diện <= 600 dòng, nhưng HTML report xuất đủ
+        save_html = bool(options.get("saveHtml", False))
+        report_path = ""
+        if save_html:
+            dst = unique_path(target_dir, f"SoSanh-{old_path.stem}-vs-{new_path.stem}", ".html")
+            html_content = difflib.HtmlDiff(wrapcolumn=90).make_file(
+                old_lines,
+                new_lines,
+                fromdesc=f"Bản cũ: {old_path.name}",
+                todesc=f"Bản mới: {new_path.name}",
+            )
+            dst.write_text(html_content, encoding="utf-8")
+            report_path = str(dst)
+
+        similarity_pct = round(sm.ratio() * 100, 1)
+        ok(
+            report_path,
+            "python-docx + PyMuPDF + difflib",
+            {
+                "diffRows": diff_rows[:500],
+                "totalRows": len(diff_rows),
+                "addedCount": added_count,
+                "removedCount": removed_count,
+                "changedCount": changed_count,
+                "sameCount": same_count,
+                "similarityPct": similarity_pct,
+                "oldName": html_lib.unescape(old_path.name),
+                "newName": html_lib.unescape(new_path.name),
+            },
+        )
+        return
+
     # 14. Xem nhanh & chuyển đổi bản vẽ CAD (DXF / DWG -> PDF / PNG / SVG)
     if action == "cad_convert":
         import base64

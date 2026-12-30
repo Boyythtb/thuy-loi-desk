@@ -206,6 +206,20 @@ function getTargetOptions(kind: SourceKind, fileName: string, fileCount: number)
   if (kind === 'image') {
     return [
       {
+        id: 'img_scan_pdf',
+        label: 'Quét phẳng CamScanner → PDF (.pdf)',
+        ext: 'PDF',
+        engineLabel: 'OpenCV DocScanner + img2pdf',
+        hint: 'Tự bắt 4 góc giấy, kéo thẳng, khử bóng đèn, làm trắng nền & xuất PDF sạch như máy scan.',
+      },
+      {
+        id: 'img_scan_jpg',
+        label: 'Quét phẳng CamScanner → Ảnh JPG (.jpg)',
+        ext: 'JPG',
+        engineLabel: 'OpenCV DocScanner (offline)',
+        hint: 'Làm phẳng & làm trắng ảnh chụp giấy tờ / biên bản rồi lưu thành JPG.',
+      },
+      {
         id: 'img_to_pdf',
         label: 'PDF (.pdf) — Không giảm độ nét',
         ext: 'PDF',
@@ -286,6 +300,8 @@ export function FileConverterView({
   const [rotateAngle, setRotateAngle] = useState(90);
   const [pdfPassword, setPdfPassword] = useState('');
   const [watermarkText, setWatermarkText] = useState('BẢN NHÁP');
+  const [scanMode, setScanMode] = useState<'color' | 'gray' | 'bw'>('color');
+  const [autoCrop, setAutoCrop] = useState(true);
 
   useEffect(() => {
     if (!isDesktop || !desktop?.probeEngines) return;
@@ -401,6 +417,8 @@ export function FileConverterView({
           angle: rotateAngle,
           password: pdfPassword,
           watermarkText,
+          scanMode,
+          autoCrop,
         },
       });
       setLastResult(res);
@@ -632,6 +650,34 @@ export function FileConverterView({
                   )}
 
                   {/* Tùy chọn phụ */}
+                  {(activeTarget?.id === 'img_scan_pdf' || activeTarget?.id === 'img_scan_jpg') && (
+                    <div className="rounded-2xl border border-border-line bg-surface-soft p-3 space-y-2.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-ink-muted mb-1">
+                          Chế độ lọc ảnh scan
+                        </label>
+                        <select
+                          value={scanMode}
+                          onChange={(e) => setScanMode(e.target.value as typeof scanMode)}
+                          className="w-full rounded-xl border border-border-line bg-white px-3 py-2 text-xs font-bold text-ink"
+                        >
+                          <option value="color">Màu (trắng nền, giữ chữ ký &amp; dấu đỏ)</option>
+                          <option value="gray">Xám rõ nét (văn bản photo đẹp)</option>
+                          <option value="bw">Đen trắng sắc (dung lượng siêu nhẹ)</option>
+                        </select>
+                      </div>
+                      <label className="flex items-center gap-2 text-xs font-bold text-ink cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={autoCrop}
+                          onChange={(e) => setAutoCrop(e.target.checked)}
+                          className="accent-hydro w-4 h-4"
+                        />
+                        <span>Tự động phát hiện 4 góc &amp; kéo phẳng giấy</span>
+                      </label>
+                    </div>
+                  )}
+
                   {activeTarget?.id === 'img_to_pdf' && (
                     <div className="rounded-2xl border border-border-line bg-surface-soft p-3">
                       <label className="block text-xs font-semibold text-ink-muted mb-1">Khổ giấy</label>

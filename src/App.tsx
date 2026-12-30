@@ -25,6 +25,7 @@ import { SpreadsheetView } from './components/modules/SpreadsheetView';
 import { AttendanceView } from './components/modules/AttendanceView';
 import { ConverterView } from './components/modules/ConverterView';
 import { FileConverterView } from './components/modules/FileConverterView';
+import { DocCompareView } from './components/modules/DocCompareView';
 import { WifiShareView } from './components/modules/WifiShareView';
 import { CadViewerView } from './components/modules/CadViewerView';
 import { DiskCleanerView } from './components/modules/DiskCleanerView';
@@ -485,6 +486,9 @@ export function App() {
               )}
               {activeModule === 'file_converter' && (
                 <FileConverterView notify={notify} />
+              )}
+              {activeModule === 'doc_compare' && (
+                <DocCompareView notify={notify} />
               )}
               {activeModule === 'wifi_share' && (
                 <WifiShareView notify={notify} />
