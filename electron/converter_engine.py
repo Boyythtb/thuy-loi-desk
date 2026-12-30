@@ -772,6 +772,102 @@ def handle_convert(req: dict):
         if len(files) < 2:
             fail("Cần chọn đủ 2 tệp (Bản cũ và Bản mới) để so sánh.")
 
+        def extract_docx_lines(p: Path) -> list[str]:
+            from docx import Document  # type: ignore
+            from docx.oxml.ns import qn  # type: ignore
+
+            d = Document(str(p))
+            lines_out: list[str] = []
+            seen_txbx_p = set()
+
+            def clean_txt(t: str) -> str:
+                return " ".join((t or "").split())
+
+            def para_text_with_txbx(p_el) -> list[str]:
+                res: list[str] = []
+                # Lấy text trực tiếp của paragraph (không tính phần nằm trong w:txbxContent con)
+                direct_parts = []
+                for node in p_el.iter():
+                    if node.tag == qn("w:t"):
+                        # Kiểm tra xem node có nằm trong textbox lồng bên trong paragraph này không
+                        in_txbx = False
+                        cur = node.getparent()
+                        while cur is not None and cur is not p_el:
+                            if cur.tag == qn("w:txbxContent"):
+                                in_txbx = True
+                                break
+                            cur = cur.getparent()
+                        if not in_txbx and node.text:
+                            direct_parts.append(node.text)
+                main_t = clean_txt("".join(direct_parts))
+                if main_t:
+                    res.append(main_t)
+                # Lấy thêm text từ mọi Textbox / Shape (w:txbxContent) gắn trong paragraph
+                for txbx_p in p_el.findall(f".//{qn('w:txbxContent')}//{qn('w:p')}"):
+                    eid = id(txbx_p)
+                    if eid in seen_txbx_p:
+                        continue
+                    seen_txbx_p.add(eid)
+                    t = clean_txt("".join(n.text for n in txbx_p.iter(qn("w:t")) if n.text))
+                    if t:
+                        res.append(t)
+                return res
+
+            def extract_tbl_el(tbl_el, prefix: str = "") -> None:
+                for tr in tbl_el.findall(qn("w:tr")):
+                    row_cells: list[str] = []
+                    prev_tc = None
+                    for tc in tr.findall(qn("w:tc")):
+                        if tc is prev_tc:
+                            continue
+                        prev_tc = tc
+                        cell_parts: list[str] = []
+                        for child in tc:
+                            if child.tag == qn("w:p"):
+                                cell_parts.extend(para_text_with_txbx(child))
+                            elif child.tag == qn("w:tbl"):
+                                extract_tbl_el(child, prefix=prefix)
+                        joined_cell = clean_txt(" ".join(cell_parts))
+                        if joined_cell:
+                            row_cells.append(joined_cell)
+                    if row_cells:
+                        line_str = " | ".join(row_cells)
+                        lines_out.append(f"{prefix}{line_str}" if prefix else line_str)
+
+            def extract_container(container_el, prefix: str = "") -> None:
+                if container_el is None:
+                    return
+                for child in container_el:
+                    if child.tag == qn("w:p"):
+                        for t in para_text_with_txbx(child):
+                            lines_out.append(f"{prefix}{t}" if prefix else t)
+                    elif child.tag == qn("w:tbl"):
+                        extract_tbl_el(child, prefix=prefix)
+                    elif child.tag == qn("w:sdt"):
+                        sdt_content = child.find(qn("w:sdtContent"))
+                        if sdt_content is not None:
+                            extract_container(sdt_content, prefix=prefix)
+
+            # 1. Header của các section
+            seen_hf = set()
+            for sec in d.sections:
+                for hf in (sec.header, sec.first_page_header, sec.even_page_header):
+                    if hf is not None and id(hf._element) not in seen_hf:
+                        seen_hf.add(id(hf._element))
+                        extract_container(hf._element, prefix="[Đầu trang] ")
+
+            # 2. Toàn bộ nội dung chính theo đúng thứ tự đoạn văn & bảng biểu
+            extract_container(d.element.body)
+
+            # 3. Footer của các section
+            for sec in d.sections:
+                for hf in (sec.footer, sec.first_page_footer, sec.even_page_footer):
+                    if hf is not None and id(hf._element) not in seen_hf:
+                        seen_hf.add(id(hf._element))
+                        extract_container(hf._element, prefix="[Chân trang] ")
+
+            return lines_out
+
         def extract_lines(p: Path) -> list[str]:
             ext = p.suffix.lower()
             if ext == ".pdf":
@@ -779,7 +875,7 @@ def handle_convert(req: dict):
 
                 d = fitz.open(str(p))
                 lines_out: list[str] = []
-                for idx, page in enumerate(d):
+                for page in d:
                     txt = page.get_text("text") or ""
                     for ln in txt.splitlines():
                         s = " ".join(ln.split())
@@ -788,37 +884,208 @@ def handle_convert(req: dict):
                 d.close()
                 return lines_out
             if ext == ".docx":
-                from docx import Document  # type: ignore
-
-                d = Document(str(p))
-                lines_out = []
-                for para in d.paragraphs:
-                    s = " ".join(para.text.split())
-                    if s:
-                        lines_out.append(s)
-                seen_cells = set()
-                for tbl in d.tables:
-                    for row in tbl.rows:
-                        row_vals = []
-                        for cell in row.cells:
-                            cid = id(cell._tc)
-                            if cid in seen_cells:
-                                continue
-                            seen_cells.add(cid)
-                            t = " ".join(cell.text.split())
-                            if t:
-                                row_vals.append(t)
-                        if row_vals:
-                            lines_out.append(" | ".join(row_vals))
-                return lines_out
+                return extract_docx_lines(p)
             raw = p.read_text(encoding="utf-8", errors="replace")
             return [" ".join(ln.split()) for ln in raw.splitlines() if ln.strip()]
+
+        def highlight_word_pair(old_s: str, new_s: str) -> tuple[str, str]:
+            import re
+            o_toks = re.findall(r"\S+|\s+", old_s)
+            n_toks = re.findall(r"\S+|\s+", new_s)
+            wsm = difflib.SequenceMatcher(None, o_toks, n_toks, autojunk=False)
+            o_html: list[str] = []
+            n_html: list[str] = []
+            for tag, a1, a2, b1, b2 in wsm.get_opcodes():
+                o_chunk = html_lib.escape("".join(o_toks[a1:a2]))
+                n_chunk = html_lib.escape("".join(n_toks[b1:b2]))
+                if tag == "equal":
+                    o_html.append(o_chunk)
+                    n_html.append(n_chunk)
+                elif tag == "delete":
+                    o_html.append(f'<mark class="del">{o_chunk}</mark>')
+                elif tag == "insert":
+                    n_html.append(f'<mark class="ins">{n_chunk}</mark>')
+                elif tag == "replace":
+                    o_html.append(f'<mark class="del">{o_chunk}</mark>')
+                    n_html.append(f'<mark class="ins">{n_chunk}</mark>')
+            return "".join(o_html), "".join(n_html)
+
+        def build_pretty_diff_html(
+            rows_all: list[dict],
+            old_name: str,
+            new_name: str,
+            sim_pct: float,
+            added_c: int,
+            removed_c: int,
+            changed_c: int,
+            same_c: int,
+        ) -> str:
+            from datetime import datetime
+            tr_parts: list[str] = []
+            for idx, r in enumerate(rows_all, 1):
+                rtype = r["type"]
+                o_val = r["old"]
+                n_val = r["new"]
+                if rtype == "equal":
+                    badge = '<span class="badge eq">Giống</span>'
+                    o_cell = html_lib.escape(o_val)
+                    n_cell = html_lib.escape(n_val)
+                elif rtype == "insert":
+                    badge = '<span class="badge ins">+ Thêm</span>'
+                    o_cell = '<span class="empty">—</span>'
+                    n_cell = f'<mark class="ins">{html_lib.escape(n_val)}</mark>'
+                elif rtype == "delete":
+                    badge = '<span class="badge del">− Xóa</span>'
+                    o_cell = f'<mark class="del">{html_lib.escape(o_val)}</mark>'
+                    n_cell = '<span class="empty">—</span>'
+                else:
+                    badge = '<span class="badge chg">~ Sửa</span>'
+                    o_cell, n_cell = highlight_word_pair(o_val, n_val)
+                tr_parts.append(
+                    f'<tr class="row-{rtype}" data-diff="{"1" if rtype != "equal" else "0"}">'
+                    f'<td class="col-no">{idx}</td>'
+                    f'<td class="col-type">{badge}</td>'
+                    f'<td class="col-txt">{o_cell}</td>'
+                    f'<td class="col-txt">{n_cell}</td>'
+                    f"</tr>"
+                )
+            now_str = datetime.now().strftime("%d/%m/%Y %H:%M")
+            o_esc = html_lib.escape(old_name)
+            n_esc = html_lib.escape(new_name)
+            return f"""<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Báo cáo đối chiếu: {o_esc} vs {n_esc}</title>
+<style>
+  :root {{
+    --paper: #f6f2e9; --card: #ffffff; --ink: #1e293b; --muted: #64748b;
+    --line: #e2dacb; --hydro: #0f5f72; --moss: #15803d; --moss-bg: #dcfce7;
+    --brick: #b91c1c; --brick-bg: #fee2e2; --amber: #b45309; --amber-bg: #fef3c7;
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{
+    margin: 0; padding: 24px; background: var(--paper); color: var(--ink);
+    font-family: "Be Vietnam Pro", "Segoe UI", Arial, sans-serif; font-size: 14px; line-height: 1.55;
+  }}
+  .wrap {{ max-width: 1240px; margin: 0 auto; }}
+  .header {{
+    background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+    padding: 22px 26px; box-shadow: 0 4px 16px rgba(30,41,59,0.05); margin-bottom: 16px;
+  }}
+  .brand {{ font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--hydro); }}
+  h1 {{ margin: 6px 0 12px; font-size: 20px; font-weight: 800; }}
+  .files {{ display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }}
+  .file-box {{ border-radius: 12px; padding: 12px 14px; border: 1px solid var(--line); background: #faf8f3; }}
+  .file-box.old {{ border-left: 4px solid var(--brick); }}
+  .file-box.new {{ border-left: 4px solid var(--moss); }}
+  .file-box small {{ display: block; font-size: 11px; font-weight: 800; text-transform: uppercase; color: var(--muted); }}
+  .file-box strong {{ font-size: 13.5px; word-break: break-word; }}
+  .toolbar {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }}
+  .stats {{ display: flex; flex-wrap: wrap; gap: 8px; }}
+  .pill {{ border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 700; }}
+  .pill.sim {{ background: #e0f2fe; color: var(--hydro); }}
+  .pill.ins {{ background: var(--moss-bg); color: var(--moss); }}
+  .pill.del {{ background: var(--brick-bg); color: var(--brick); }}
+  .pill.chg {{ background: var(--amber-bg); color: var(--amber); }}
+  .pill.eq {{ background: #f1f5f9; color: var(--muted); }}
+  .actions {{ display: flex; align-items: center; gap: 10px; }}
+  .btn {{
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    border-radius: 10px; padding: 7px 14px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  }}
+  .btn.primary {{ background: var(--hydro); color: #fff; border-color: var(--hydro); }}
+  .toggle {{ display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; cursor: pointer; }}
+  .table-card {{
+    background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+    overflow: hidden; box-shadow: 0 4px 16px rgba(30,41,59,0.05);
+  }}
+  table {{ width: 100%; border-collapse: collapse; table-layout: fixed; }}
+  thead th {{
+    background: var(--hydro); color: #fff; text-align: left; font-size: 12.5px;
+    padding: 12px 14px; font-weight: 700; position: sticky; top: 0; z-index: 2;
+  }}
+  th.col-no, td.col-no {{ width: 52px; text-align: center; color: var(--muted); font-size: 12px; }}
+  th.col-type, td.col-type {{ width: 98px; text-align: center; }}
+  td {{ padding: 10px 14px; border-top: 1px solid #efe9dc; vertical-align: top; word-break: break-word; }}
+  tr.row-delete {{ background: #fff5f5; }}
+  tr.row-insert {{ background: #f3fdf6; }}
+  tr.row-replace {{ background: #fffbeb; }}
+  tr.row-equal.hidden-eq {{ display: none; }}
+  .badge {{ display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 800; }}
+  .badge.eq {{ background: #f1f5f9; color: var(--muted); }}
+  .badge.ins {{ background: var(--moss-bg); color: var(--moss); }}
+  .badge.del {{ background: var(--brick-bg); color: var(--brick); }}
+  .badge.chg {{ background: var(--amber-bg); color: var(--amber); }}
+  mark.del {{ background: var(--brick-bg); color: var(--brick); text-decoration: line-through; padding: 1px 4px; border-radius: 4px; font-weight: 700; }}
+  mark.ins {{ background: var(--moss-bg); color: var(--moss); padding: 1px 4px; border-radius: 4px; font-weight: 700; }}
+  .empty {{ color: #cbd5e1; }}
+  .footer {{ text-align: center; font-size: 11.5px; color: var(--muted); margin-top: 14px; }}
+  @media print {{
+    body {{ background: #fff; padding: 0; }}
+    .actions {{ display: none; }}
+    .header, .table-card {{ box-shadow: none; border-radius: 8px; }}
+  }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div class="brand">ThủyLợi Desk · Báo cáo đối chiếu văn bản · {now_str}</div>
+    <h1>So sánh chi tiết 2 tài liệu</h1>
+    <div class="files">
+      <div class="file-box old"><small>Bản cũ (Gốc)</small><strong>{o_esc}</strong></div>
+      <div class="file-box new"><small>Bản mới (Đối chiếu)</small><strong>{n_esc}</strong></div>
+    </div>
+    <div class="toolbar">
+      <div class="stats">
+        <span class="pill sim">Giống nhau: {sim_pct}%</span>
+        <span class="pill ins">+ Thêm mới: {added_c}</span>
+        <span class="pill del">− Đã xóa: {removed_c}</span>
+        <span class="pill chg">~ Bị sửa: {changed_c}</span>
+        <span class="pill eq">= Giống: {same_c}</span>
+      </div>
+      <div class="actions">
+        <label class="toggle"><input type="checkbox" id="onlyDiff" checked onchange="toggleDiff(this.checked)" /> Chỉ hiện dòng khác nhau</label>
+        <button class="btn primary" onclick="window.print()">In / Lưu PDF</button>
+      </div>
+    </div>
+  </div>
+  <div class="table-card">
+    <table>
+      <thead>
+        <tr>
+          <th class="col-no">#</th>
+          <th class="col-type">Loại</th>
+          <th>Bản cũ: {o_esc}</th>
+          <th>Bản mới: {n_esc}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {''.join(tr_parts)}
+      </tbody>
+    </table>
+  </div>
+  <div class="footer">Xuất tự động từ ThủyLợi Desk (TBOYYSTUDIO - Nguyễn Đức Thuận)</div>
+</div>
+<script>
+function toggleDiff(only) {{
+  document.querySelectorAll('tr.row-equal').forEach(function(tr) {{
+    tr.classList.toggle('hidden-eq', only);
+  }});
+}}
+toggleDiff(true);
+</script>
+</body>
+</html>"""
 
         old_path, new_path = files[0], files[1]
         old_lines = extract_lines(old_path)
         new_lines = extract_lines(new_path)
 
-        sm = difflib.SequenceMatcher(None, old_lines, new_lines)
+        # autojunk=False để không bỏ sót các dòng ngắn/lặp trong bảng biểu hoặc chữ ký
+        sm = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
         diff_rows = []
         added_count = 0
         removed_count = 0
@@ -853,26 +1120,33 @@ def handle_convert(req: dict):
                         added_count += 1
                         diff_rows.append({"type": "insert", "old": "", "new": n_txt})
 
-        # Giới hạn JSON trả về giao diện <= 600 dòng, nhưng HTML report xuất đủ
+        # Luôn giữ TOÀN BỘ dòng khác nhau để không bao giờ bị cắt mất điểm khác biệt ở cuối file!
+        diff_only_rows = [r for r in diff_rows if r["type"] != "equal"]
+        ui_rows = diff_rows if len(diff_rows) <= 1200 else diff_only_rows
+
         save_html = bool(options.get("saveHtml", False))
         report_path = ""
+        similarity_pct = round(sm.ratio() * 100, 1)
         if save_html:
             dst = unique_path(target_dir, f"SoSanh-{old_path.stem}-vs-{new_path.stem}", ".html")
-            html_content = difflib.HtmlDiff(wrapcolumn=90).make_file(
-                old_lines,
-                new_lines,
-                fromdesc=f"Bản cũ: {old_path.name}",
-                todesc=f"Bản mới: {new_path.name}",
+            html_content = build_pretty_diff_html(
+                diff_rows,
+                old_path.name,
+                new_path.name,
+                similarity_pct,
+                added_count,
+                removed_count,
+                changed_count,
+                same_count,
             )
             dst.write_text(html_content, encoding="utf-8")
             report_path = str(dst)
 
-        similarity_pct = round(sm.ratio() * 100, 1)
         ok(
             report_path,
-            "python-docx + PyMuPDF + difflib",
+            "python-docx (full XML + header/footer/textbox) + PyMuPDF + difflib",
             {
-                "diffRows": diff_rows[:500],
+                "diffRows": ui_rows,
                 "totalRows": len(diff_rows),
                 "addedCount": added_count,
                 "removedCount": removed_count,

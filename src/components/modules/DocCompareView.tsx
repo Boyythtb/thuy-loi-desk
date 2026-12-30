@@ -17,20 +17,70 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-/** Tô màu theo từng từ khi 1 dòng bị sửa (replace) */
+/** Tô màu theo từng từ chính xác bằng LCS khi 1 dòng bị sửa (replace) */
 function renderWordDiff(oldText: string, newText: string, side: 'old' | 'new') {
   const oWords = oldText.split(/(\s+)/);
   const nWords = newText.split(/(\s+)/);
-  const base = side === 'old' ? oWords : nWords;
-  const otherSet = new Set((side === 'old' ? nWords : oWords).filter((w) => w.trim().length > 0));
+  const m = oWords.length;
+  const n = nWords.length;
 
-  return base.map((tok, i) => {
-    if (!tok.trim()) return <span key={i}>{tok}</span>;
-    const changed = !otherSet.has(tok);
-    if (!changed) return <span key={i}>{tok}</span>;
+  // Nếu dòng quá dài (>180 token), dùng fallback nhanh theo tần suất để tránh lag UI
+  if (m * n > 32400) {
+    const base = side === 'old' ? oWords : nWords;
+    const other = new Set((side === 'old' ? nWords : oWords).filter((w) => w.trim().length > 0));
+    return base.map((tok, i) => {
+      if (!tok.trim() || other.has(tok)) return <span key={i}>{tok}</span>;
+      return (
+        <mark
+          key={i}
+          className={
+            side === 'old'
+              ? 'rounded bg-brick/20 text-brick font-bold px-0.5 line-through'
+              : 'rounded bg-moss/20 text-moss font-bold px-0.5'
+          }
+        >
+          {tok}
+        </mark>
+      );
+    });
+  }
+
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      if (oWords[i] === nWords[j]) {
+        dp[i][j] = dp[i + 1][j + 1] + 1;
+      } else {
+        dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
+      }
+    }
+  }
+
+  const sameOld = new Array(m).fill(false);
+  const sameNew = new Array(n).fill(false);
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (oWords[i] === nWords[j]) {
+      sameOld[i] = true;
+      sameNew[j] = true;
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+
+  const base = side === 'old' ? oWords : nWords;
+  const sameFlags = side === 'old' ? sameOld : sameNew;
+
+  return base.map((tok, idx) => {
+    if (!tok.trim() || sameFlags[idx]) return <span key={idx}>{tok}</span>;
     return (
       <mark
-        key={i}
+        key={idx}
         className={
           side === 'old'
             ? 'rounded bg-brick/20 text-brick font-bold px-0.5 line-through'
