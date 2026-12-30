@@ -74,6 +74,12 @@ async function fetchPatchManifest() {
 function getPatchDir() {
   const dir = path.join(os.tmpdir(), 'thuyloi-patch');
   fs.mkdirSync(dir, { recursive: true });
+  // Dọn các tệp tạm cũ nếu lần trước bị hủy giữa chừng
+  try {
+    for (const entry of fs.readdirSync(dir)) {
+      fs.rmSync(path.join(dir, entry), { recursive: true, force: true });
+    }
+  } catch {}
   return dir;
 }
 
@@ -180,7 +186,8 @@ try {
 if (Test-Path -LiteralPath $exeFile) {
   Start-Process -FilePath $exeFile
 }
-Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
+Set-Location $env:TEMP
+Remove-Item -LiteralPath '${escapePsSingleQuoted(patchDir)}' -Recurse -Force -ErrorAction SilentlyContinue
 `.trimStart();
 
   fs.writeFileSync(psScriptPath, script, 'utf-8');
