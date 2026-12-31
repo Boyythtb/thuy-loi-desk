@@ -3,12 +3,12 @@ import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
 export const firebaseConfig = {
-  apiKey: 'AIzaSyAVyfE6UokZhfdCLi84d50F-b7B3APZeew',
-  authDomain: 'tboy-product-1a536.firebaseapp.com',
-  projectId: 'tboy-product-1a536',
-  storageBucket: 'tboy-product-1a536.firebasestorage.app',
-  messagingSenderId: '257793543334',
-  appId: '1:257793543334:web:8872c59950b2cbc07eb867',
+  apiKey: 'AIzaSyCEg5udjCoLOPhertSgcYG27PA2JwWA8HI',
+  authDomain: 'thuyloi-desk-2000.firebaseapp.com',
+  projectId: 'thuyloi-desk-2000',
+  storageBucket: 'thuyloi-desk-2000.firebasestorage.app',
+  messagingSenderId: '493024407608',
+  appId: '1:493024407608:web:214105cf112f81c02cb6cd',
 };
 
 const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
