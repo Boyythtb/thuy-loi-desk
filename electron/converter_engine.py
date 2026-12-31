@@ -141,6 +141,21 @@ def excel_to_pdf_com(src: Path, dst: Path) -> bool:
         excel.Visible = False
         excel.DisplayAlerts = False
         wb = excel.Workbooks.Open(str(src.resolve()), ReadOnly=True)
+        # Tự động căn vừa chiều ngang (Fit 1 Page Wide) & xoay ngang nếu bảng > 5 cột để không bị cắt đôi bảng
+        for ws in wb.Worksheets:
+            try:
+                ps = ws.PageSetup
+                try:
+                    col_count = int(ws.UsedRange.Columns.Count)
+                except Exception:
+                    col_count = 0
+                if col_count > 5:
+                    ps.Orientation = 2  # xlLandscape
+                ps.Zoom = False
+                ps.FitToPagesWide = 1
+                ps.FitToPagesTall = False
+            except Exception:
+                pass
         # 0 = xlTypePDF
         wb.ExportAsFixedFormat(0, str(dst.resolve()))
         return True
@@ -302,9 +317,18 @@ def handle_convert(req: dict):
     # 5. Excel (.xls/.xlsx/.csv) -> PDF
     if action == "excel_to_pdf":
         dst = unique_path(target_dir, stem, ".pdf")
-        excel_to_pdf_com(files[0], dst)
-        ok(str(dst), "Microsoft Excel Native COM")
-        return
+        try:
+            excel_to_pdf_com(files[0], dst)
+            ok(str(dst), "Microsoft Excel Native COM (Fit 1 Page Wide)")
+            return
+        except Exception as excel_err:
+            lo = find_libreoffice()
+            if lo:
+                import subprocess
+                subprocess.run([lo, "--headless", "--convert-to", "pdf", "--outdir", str(target_dir), str(files[0])], check=True)
+                ok(str(target_dir / f"{stem}.pdf"), "LibreOffice Headless")
+                return
+            fail("Cần Microsoft Excel hoặc LibreOffice để chuyển Excel → PDF.", str(excel_err))
 
     # 6. Excel <-> CSV / XLSX / JSON
     if action in ("excel_to_csv", "excel_to_xlsx", "excel_to_json"):
@@ -958,6 +982,9 @@ def handle_convert(req: dict):
         import ezdxf  # type: ignore
         import matplotlib  # type: ignore
         matplotlib.use("Agg")
+        import matplotlib.backends.backend_agg  # type: ignore  # noqa: F401
+        import matplotlib.backends.backend_svg  # type: ignore  # noqa: F401
+        import matplotlib.backends.backend_pdf  # type: ignore  # noqa: F401
         import matplotlib.pyplot as plt  # type: ignore
         from ezdxf.addons.drawing import RenderContext, Frontend  # type: ignore
         from ezdxf.addons.drawing.matplotlib import MatplotlibBackend  # type: ignore
