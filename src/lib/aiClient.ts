@@ -116,7 +116,13 @@ async function callGemini(
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: m.content }],
   }));
-  const models = ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemma-4-31b-it'];
+  const models = [
+    'gemini-3.8-flash',
+    'gemini-3.6-flash',
+    'gemini-3-flash-preview',
+    'gemini-flash-latest',
+    'gemma-4-31b-it',
+  ];
   let lastErr = '';
   for (const model of models) {
     try {
