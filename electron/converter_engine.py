@@ -154,6 +154,13 @@ def excel_to_pdf_com(src: Path, dst: Path) -> bool:
                 ps.Zoom = False
                 ps.FitToPagesWide = 1
                 ps.FitToPagesTall = False
+                ps.CenterHorizontally = True
+                ps.LeftMargin = 20
+                ps.RightMargin = 20
+                ps.TopMargin = 28
+                ps.BottomMargin = 28
+                ps.HeaderMargin = 14
+                ps.FooterMargin = 14
             except Exception:
                 pass
         # 0 = xlTypePDF
@@ -595,48 +602,82 @@ def handle_convert(req: dict):
         ok(str(dst), "PyMuPDF Decrypt")
         return
 
-    # 17. Đóng dấu chữ mờ (Watermark) lên mọi trang PDF
+    # 17. Đóng dấu chữ mờ (Watermark) lên mọi trang PDF (hỗ trợ font Unicode tiếng Việt)
     if action == "pdf_watermark":
         import fitz  # type: ignore
 
         wm_text = str(options.get("watermarkText", "BẢN NHÁP")).strip() or "BẢN NHÁP"
         opacity = float(options.get("opacity", 0.2))
+        uni_font = next(
+            (fp for fp in (r"C:\Windows\Fonts\arial.ttf", r"C:\Windows\Fonts\tahoma.ttf", r"C:\Windows\Fonts\segoeui.ttf") if os.path.exists(fp)),
+            None,
+        )
         doc = fitz.open(str(files[0]))
         for page in doc:
             rect = page.rect
             cx, cy = rect.width / 2, rect.height / 2
-            fontsize = max(28, min(64, int(rect.width / max(len(wm_text) * 0.75, 5))))
-            page.insert_text(
-                fitz.Point(cx - fontsize * len(wm_text) * 0.24, cy + fontsize * 0.2),
-                wm_text,
-                fontsize=fontsize,
-                color=(0.55, 0.15, 0.12),
-                fill_opacity=opacity,
-                morph=(fitz.Point(cx, cy), fitz.Matrix(35)),
-                overlay=True,
-            )
+            fontsize = max(26, min(60, int(rect.width / max(len(wm_text) * 0.72, 5))))
+            if uni_font:
+                page.insert_font(fontname="vi_uni", fontfile=uni_font)
+                tw = fitz.get_text_length(wm_text, fontname="helv", fontsize=fontsize) * 1.04
+                page.insert_text(
+                    fitz.Point(cx - tw / 2, cy + fontsize * 0.25),
+                    wm_text,
+                    fontname="vi_uni",
+                    fontsize=fontsize,
+                    color=(0.55, 0.15, 0.12),
+                    fill_opacity=opacity,
+                    morph=(fitz.Point(cx, cy), fitz.Matrix(35)),
+                    overlay=True,
+                )
+            else:
+                page.insert_text(
+                    fitz.Point(cx - fontsize * len(wm_text) * 0.24, cy + fontsize * 0.2),
+                    wm_text,
+                    fontsize=fontsize,
+                    color=(0.55, 0.15, 0.12),
+                    fill_opacity=opacity,
+                    morph=(fitz.Point(cx, cy), fitz.Matrix(35)),
+                    overlay=True,
+                )
         dst = unique_path(target_dir, f"{stem}-watermark", ".pdf")
         doc.save(str(dst), garbage=3, deflate=True)
         doc.close()
-        ok(str(dst), "PyMuPDF Watermark")
+        ok(str(dst), "PyMuPDF Watermark Unicode")
         return
 
-    # 18. Đánh số trang PDF (Trang 1 / N)
+    # 18. Đánh số trang PDF (Trang 1 / N - hỗ trợ font Unicode & căn giữa chuẩn)
     if action == "pdf_pagenumber":
         import fitz  # type: ignore
 
+        uni_font = next(
+            (fp for fp in (r"C:\Windows\Fonts\arial.ttf", r"C:\Windows\Fonts\tahoma.ttf", r"C:\Windows\Fonts\segoeui.ttf") if os.path.exists(fp)),
+            None,
+        )
         doc = fitz.open(str(files[0]))
         total = len(doc)
         for i, page in enumerate(doc):
             rect = page.rect
             label = f"Trang {i + 1} / {total}"
-            page.insert_text(
-                fitz.Point(rect.width / 2 - 34, rect.height - 20),
-                label,
-                fontsize=10,
-                color=(0.25, 0.25, 0.25),
-                overlay=True,
-            )
+            tw = fitz.get_text_length(label, fontname="helv", fontsize=10)
+            if uni_font:
+                page.insert_font(fontname="vi_uni", fontfile=uni_font)
+                page.insert_text(
+                    fitz.Point((rect.width - tw) / 2, rect.height - 20),
+                    label,
+                    fontname="vi_uni",
+                    fontsize=10,
+                    color=(0.25, 0.25, 0.25),
+                    overlay=True,
+                )
+            else:
+                page.insert_text(
+                    fitz.Point((rect.width - tw) / 2, rect.height - 20),
+                    label,
+                    fontsize=10,
+                    color=(0.25, 0.25, 0.25),
+                    overlay=True,
+                )
         dst = unique_path(target_dir, f"{stem}-danh-so-trang", ".pdf")
         doc.save(str(dst), garbage=3, deflate=True)
         doc.close()
