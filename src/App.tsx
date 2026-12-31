@@ -40,7 +40,12 @@ const SCALE_ORDER: FontScale[] = ['normal', 'large', 'xlarge'];
 export function App() {
   const [db, setDb] = useState<AppDatabase>(() => loadDatabase());
   const [activeModule, setActiveModule] = useState<ModuleId>('dashboard');
+  const [visitedModules, setVisitedModules] = useState<ModuleId[]>(['dashboard']);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setVisitedModules((prev) => (prev.includes(activeModule) ? prev : [...prev, activeModule]));
+  }, [activeModule]);
   const [focusNewTask, setFocusNewTask] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [updateState, setUpdateState] = useState<UpdateState | null>(null);
@@ -498,43 +503,25 @@ export function App() {
 
         {/* Workspace Content */}
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-24 md:pb-10">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeModule}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: 'easeOut' }}
-            >
-              {activeModule === 'dashboard' && (
+          {(
+            [
+              [
+                'dashboard',
                 <DashboardView
                   db={db}
                   onNavigate={handleNavigate}
                   onQuickAddTask={handleQuickAddTask}
-                />
-              )}
-              {activeModule === 'ai_assistant' && (
-                <AiAssistantView aiSettings={db.settings.ai} notify={notify} />
-              )}
-              {activeModule === 'file_converter' && (
-                <FileConverterView notify={notify} />
-              )}
-              {activeModule === 'doc_compare' && (
-                <DocCompareView notify={notify} />
-              )}
-              {activeModule === 'doc_translator' && (
-                <DocTranslatorView aiSettings={db.settings.ai} notify={notify} />
-              )}
-              {activeModule === 'wifi_share' && (
-                <WifiShareView notify={notify} />
-              )}
-              {activeModule === 'cad_viewer' && (
-                <CadViewerView notify={notify} />
-              )}
-              {activeModule === 'disk_cleaner' && (
-                <DiskCleanerView notify={notify} />
-              )}
-              {activeModule === 'tasks' && (
+                />,
+              ],
+              ['ai_assistant', <AiAssistantView aiSettings={db.settings.ai} notify={notify} />],
+              ['file_converter', <FileConverterView notify={notify} />],
+              ['doc_compare', <DocCompareView notify={notify} />],
+              ['doc_translator', <DocTranslatorView aiSettings={db.settings.ai} notify={notify} />],
+              ['wifi_share', <WifiShareView notify={notify} />],
+              ['cad_viewer', <CadViewerView notify={notify} />],
+              ['disk_cleaner', <DiskCleanerView notify={notify} />],
+              [
+                'tasks',
                 <TasksView
                   tasks={db.tasks}
                   onChange={(tasks) => setDb((prev) => ({ ...prev, tasks }))}
@@ -546,34 +533,38 @@ export function App() {
                     )
                   }
                   autoFocusNew={focusNewTask}
-                />
-              )}
-              {activeModule === 'spreadsheet' && (
+                />,
+              ],
+              [
+                'spreadsheet',
                 <SpreadsheetView
                   sheets={db.sheets}
                   onChange={(sheets) => setDb((prev) => ({ ...prev, sheets }))}
                   notify={notify}
-                />
-              )}
-              {activeModule === 'attendance' && (
+                />,
+              ],
+              [
+                'attendance',
                 <AttendanceView
                   attendance={db.attendance}
                   defaultSite={db.settings.defaultSite}
                   onChange={(attendance) => setDb((prev) => ({ ...prev, attendance }))}
                   notify={notify}
-                />
-              )}
-              {activeModule === 'converter' && <ConverterView notify={notify} />}
-              {activeModule === 'contacts' && (
+                />,
+              ],
+              ['converter', <ConverterView notify={notify} />],
+              [
+                'contacts',
                 <ContactsView
                   contacts={db.contacts}
                   links={db.links}
                   onChangeContacts={(contacts) => setDb((prev) => ({ ...prev, contacts }))}
                   onChangeLinks={(links) => setDb((prev) => ({ ...prev, links }))}
                   notify={notify}
-                />
-              )}
-              {activeModule === 'settings' && (
+                />,
+              ],
+              [
+                'settings',
                 <SettingsView
                   db={db}
                   onChangeDb={setDb}
@@ -582,10 +573,20 @@ export function App() {
                   syncStatus={syncStatus}
                   lastSyncAt={lastSyncAt}
                   onManualSync={handleManualSync}
-                />
-              )}
-            </motion.div>
-          </AnimatePresence>
+                />,
+              ],
+            ] as [ModuleId, React.ReactNode][]
+          )
+            .filter(([id]) => visitedModules.includes(id))
+            .map(([id, node]) => (
+              <div
+                key={id}
+                className={activeModule === id ? 'block' : 'hidden'}
+                aria-hidden={activeModule !== id}
+              >
+                {node}
+              </div>
+            ))}
         </main>
 
         {/* Thanh điều hướng dưới cùng cho điện thoại */}
