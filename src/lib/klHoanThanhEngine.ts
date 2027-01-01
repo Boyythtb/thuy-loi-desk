@@ -365,8 +365,8 @@ function parseFormulaFactors(expr: string, fallbackTotal: number): KlBreakdownRo
         } else {
           const v = Number(numPart.replace(',', '.'));
           if (Number.isFinite(v) && den) {
-            nums.push(v);
-            nums.push(Number((1 / den).toFixed(4)));
+            nums.push(round4(v));
+            nums.push(round4(1 / den));
           }
         }
       } else {
@@ -376,14 +376,24 @@ function parseFormulaFactors(expr: string, fallbackTotal: number): KlBreakdownRo
     }
     if (nums.length > 0) {
       if (nums.some((n) => n === 0)) continue;
-      out.push({
-        label: '  - Theo kích thước bản vẽ',
-        d: nums[0] !== undefined ? round4(nums[0]) : undefined,
-        r: nums[1] !== undefined ? round4(nums[1]) : undefined,
-        c: nums[2] !== undefined ? round4(nums[2]) : undefined,
-        f: nums[3] !== undefined ? round4(nums[3]) : undefined,
-        sl: nums[4] !== undefined ? round4(nums[4]) : undefined,
-      });
+      // Nếu là dạng F * L * 0.5 (như =0,68*5/2) thì xếp vào Dài=5, F=0.68, SL=0.5 cho đúng chuẩn cột
+      if (nums.length === 3 && Math.abs(nums[2] - 0.5) < 0.001 && nums[1] > nums[0]) {
+        out.push({
+          label: '  - Theo kích thước bản vẽ',
+          d: nums[1],
+          f: nums[0],
+          sl: nums[2],
+        });
+      } else {
+        out.push({
+          label: '  - Theo kích thước bản vẽ',
+          d: nums[0] !== undefined ? round4(nums[0]) : undefined,
+          r: nums[1] !== undefined ? round4(nums[1]) : undefined,
+          c: nums[2] !== undefined ? round4(nums[2]) : undefined,
+          f: nums[3] !== undefined ? round4(nums[3]) : undefined,
+          sl: nums[4] !== undefined ? round4(nums[4]) : undefined,
+        });
+      }
     }
   }
   if (out.length === 0 && fallbackTotal) {
@@ -458,6 +468,52 @@ function extractKlBreakdowns(buffer: ArrayBuffer): KlBreakdownEntry[] {
     }
   }
 
+  // 3. Đọc bảng BẢNG KHỐI LƯỢNG DỐC trong sheet doc (nếu có)
+  const docName = wb.SheetNames.find((n) => /^doc$/i.test(n.trim()));
+  if (docName && wb.Sheets[docName]) {
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[docName], { header: 1, defval: '' });
+    const batThaoRows: KlBreakdownRow[] = [];
+    const dapDatRows: KlBreakdownRow[] = [];
+    const trongCoRows: KlBreakdownRow[] = [];
+    let batThaoSum = 0;
+    let dapDatSum = 0;
+    let trongCoSum = 0;
+    let curSlope = '';
+
+    for (let i = 6; i < rows.length; i++) {
+      const r = rows[i] || [];
+      const stt = cleanStr(r[0]);
+      const name = cleanStr(r[1]);
+      if (/^tổng/i.test(stt) || /tổng hợp khối lượng/i.test(name)) break;
+      if (/^\d+$/.test(stt) && name) curSlope = name;
+      const kc = toNum(r[2]);
+      const fBt = toNum(r[3]);
+      const wBt = toNum(r[4]);
+      const fDap = toNum(r[5]);
+      const wDap = toNum(r[6]);
+      const fCo = toNum(r[7]);
+      const wCo = toNum(r[8]);
+      if (kc > 0) {
+        const lbl = curSlope ? `  - ${curSlope}${name && name !== curSlope ? ` (${name})` : ''}` : `  - ${name || 'Theo chiều dài dốc'}`;
+        if (fBt > 0 && wBt > 0) {
+          batThaoRows.push({ label: lbl, d: round4(kc), f: round4(fBt), sl: 1 });
+          batThaoSum += wBt;
+        }
+        if (fDap > 0 && wDap > 0) {
+          dapDatRows.push({ label: lbl, d: round4(kc), f: round4(fDap), sl: 1 });
+          dapDatSum += wDap;
+        }
+        if (fCo > 0 && wCo > 0) {
+          trongCoRows.push({ label: lbl, d: round4(kc), f: round4(fCo), sl: 1 });
+          trongCoSum += wCo;
+        }
+      }
+    }
+    if (batThaoRows.length > 0) entries.push({ title: 'Đào bạt thảo mái dốc', total: round4(batThaoSum), rows: batThaoRows });
+    if (dapDatRows.length > 0) entries.push({ title: 'Đắp đất mái dốc', total: round4(dapDatSum), rows: dapDatRows });
+    if (trongCoRows.length > 0) entries.push({ title: 'Trồng cỏ mái dốc', total: round4(trongCoSum), rows: trongCoRows });
+  }
+
   return entries;
 }
 
@@ -508,6 +564,86 @@ function attachKlBreakdowns(subSections: KlSubSection[], entries: KlBreakdownEnt
   }
 }
 
+function enrichCrossItemBreakdowns(subSections: KlSubSection[]) {
+  const unitFactor = (u: string) => {
+    const s = u.toLowerCase().replace(/\s+/g, '');
+    return s.startsWith('100') ? 100 : s.startsWith('10') ? 10 : 1;
+  };
+  for (const sub of subSections) {
+    const items = sub.items;
+    const findVol = (re: RegExp) => {
+      const it = items.find((x) => re.test(x.name));
+      return it ? round4(it.contractVol * unitFactor(it.unit)) : 0;
+    };
+    const vBatThao = findVol(/đào bạt thảo|đào san đất/i);
+    const vHaCap = findVol(/đào hạ cấp|đào xúc đất.*cấp ii/i);
+    const vKhuon = findVol(/đào khuôn|đào nền đường/i);
+    const vDap = findVol(/đắp.*đất|đắp áp trúc/i);
+    const vKhaiThacCo = findVol(/khai thác cỏ|dẫy cỏ/i);
+    const btncItem = items.find((x) => /rải thảm.*bê tông nhựa|btnc/i.test(x.name));
+
+    for (const item of items) {
+      if (item.breakdowns && item.breakdowns.length > 0) continue;
+      const target = round4(item.contractVol * unitFactor(item.unit));
+      if (target <= 0) continue;
+
+      if (/^mua đất/i.test(item.name) && vDap > 0) {
+        const rows: KlBreakdownRow[] = [{ label: '  - Khối lượng đắp đất (×1,13)', d: vDap, f: 1.13 }];
+        if (vHaCap > 0) rows.push({ label: '  - Trừ tận dụng 90% đất đào hạ cấp', d: vHaCap, f: 1.017, sl: -1 });
+        if (vKhuon > 0) rows.push({ label: '  - Trừ tận dụng 90% đất đào khuôn', d: vKhuon, f: 1.017, sl: -1 });
+        const calc = rows.reduce((s, r) => s + (r.d ?? 1) * (r.r ?? 1) * (r.c ?? 1) * (r.f ?? 1) * (r.sl ?? 1), 0);
+        if (Math.abs(calc - target) / target <= 0.02) {
+          item.breakdowns = rows;
+          continue;
+        }
+      }
+
+      if (/vận chuyển đất.*cấp\s*i\b/i.test(item.name) && vBatThao > 0 && Math.abs(vBatThao - target) / target <= 0.02) {
+        item.breakdowns = [{ label: '  - Đất đào bạt thảo mái đê', d: vBatThao, sl: 1 }];
+        continue;
+      }
+
+      if (/vận chuyển đất.*cấp\s*ii\b/i.test(item.name) && (vHaCap > 0 || vKhuon > 0)) {
+        const rows: KlBreakdownRow[] = [];
+        if (vHaCap > 0) rows.push({ label: '  - 10% đất đào hạ cấp không tận dụng', d: vHaCap, f: 0.1 });
+        if (vKhuon > 0) rows.push({ label: '  - 10% đất đào khuôn không tận dụng', d: vKhuon, f: 0.1 });
+        const calc = rows.reduce((s, r) => s + (r.d ?? 1) * (r.f ?? 1), 0);
+        if (rows.length > 0 && Math.abs(calc - target) / target <= 0.03) {
+          item.breakdowns = rows;
+          continue;
+        }
+      }
+
+      if (/vận chuyển cỏ/i.test(item.name) && vKhaiThacCo > 0 && Math.abs(vKhaiThacCo * 0.03 - target) / target <= 0.05) {
+        item.breakdowns = [{ label: '  - Diện tích khai thác cỏ × dày 3cm', d: vKhaiThacCo, c: 0.03, sl: 1 }];
+        continue;
+      }
+
+      if (/tưới.*dính bám|nhũ tương/i.test(item.name) && btncItem) {
+        const btncTarget = round4(btncItem.contractVol * unitFactor(btncItem.unit));
+        if (Math.abs(btncTarget - target) / target <= 0.02) {
+          if (btncItem.breakdowns && btncItem.breakdowns.length > 0) {
+            item.breakdowns = btncItem.breakdowns.map((b) => ({ ...b }));
+          } else {
+            item.breakdowns = [{ label: '  - Theo diện tích mặt đường BTNC', d: btncTarget, sl: 1 }];
+          }
+          continue;
+        }
+      }
+
+      const thickM = item.name.match(/dày\s*(\d+(?:[.,]\d+)?)\s*cm/i);
+      if (/cấp phối đá dăm/i.test(item.name) && thickM && btncItem) {
+        const thick = Number(thickM[1].replace(',', '.')) / 100;
+        const btncArea = round4(btncItem.contractVol * unitFactor(btncItem.unit));
+        if (thick > 0 && Math.abs(btncArea * thick - target) / target <= 0.02) {
+          item.breakdowns = [{ label: `  - Theo diện tích mặt đường × dày ${thickM[1]}cm`, d: btncArea, c: thick, sl: 1 }];
+          continue;
+        }
+      }
+    }
+  }
+}
+
 export function parseFilesToHangMuc(files: { name: string; buffer: ArrayBuffer }[]): KlHangMuc {
   const mergedSubs: KlSubSection[] = [];
   const allBreakdowns: KlBreakdownEntry[] = [];
@@ -545,6 +681,7 @@ export function parseFilesToHangMuc(files: { name: string; buffer: ArrayBuffer }
   }
 
   attachKlBreakdowns(mergedSubs, allBreakdowns);
+  enrichCrossItemBreakdowns(mergedSubs);
 
   const finalTitle = cleanTitle(bestTitle, files[0]?.name || 'Hạng mục mới');
   return {
@@ -994,7 +1131,7 @@ export async function exportKlHoanThanhWorkbook(
         const bdRows: KlBreakdownRow[] =
           item.breakdowns && item.breakdowns.length > 0
             ? item.breakdowns
-            : [{ label: '  - Diễn giải theo hồ sơ thiết kế / đo đạc thực tế', d: round4(aVol * factor) }];
+            : [{ label: '  - Diễn giải theo hồ sơ thiết kế / đo đạc thực tế', d: round4(aVol * factor), sl: 1 }];
         const subStart = r2 + 1;
         const subEnd = r2 + bdRows.length;
 
