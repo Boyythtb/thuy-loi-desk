@@ -944,7 +944,7 @@ export function BienBanDesignerView({ notify }: Props) {
           </button>
           <div>
             <h2 className="text-lg font-bold text-slate-900">Tạo Danh mục Biên bản & Nhật ký từ DT + Bản vẽ</h2>
-            <p className="text-xs text-slate-500">Chuẩn hóa đủ 5 form: Đê (19 cột) • Điếm (12 cột) • Cống/Đập (11 cột) • Đê KFV (12/5 cột) • San lấp (12/6 cột)</p>
+            <p className="text-xs text-slate-500">Chuẩn hóa đủ 5 loại: Đê đắp áp trúc (19 cột) • Điếm (12 cột) • Cống (11 cột) • Cứng hóa mặt đê (12/5 cột) • San lấp (12/6 cột)</p>
           </div>
         </div>
         {listBienBan.length > 0 && (
@@ -966,11 +966,11 @@ export function BienBanDesignerView({ notify }: Props) {
           <div className="grid grid-cols-1 gap-2.5">
             {(
               [
-                { id: 'de', label: 'Đê / Đường (Mẫu 2, 3, 6)', desc: '19 cột List • 6 cột NK & Mẫu • Chia lớp 15/30cm' },
-                { id: 'diem', label: 'Điếm / Nhà cửa (Mẫu 1, 4, 5)', desc: '12 cột List • 6 cột NK & Mẫu • Móng, cột, giằng, mái' },
-                { id: 'cong', label: 'Cống / Đập (Mẫu 7, 8, 9)', desc: '11 cột đồng bộ cả List, Nhật ký & Mẫu' },
-                { id: 'de_kfv', label: 'Đê KFV / Gia cố mái (Mẫu 10)', desc: '12 cột List • 5 cột NK & Mẫu • Sikadur, vai đê, gờ chắn' },
-                { id: 'san_lap', label: 'San lấp / Cọc tre & Phên nứa (Mẫu 10)', desc: '12 cột List • 6 cột NK & Mẫu • Đắp theo cao trình' },
+                { id: 'de', label: '1. Đê đắp áp trúc', desc: '19 cột List • 6 cột NK & Mẫu • Chia lớp 15/30cm' },
+                { id: 'diem', label: '2. Điếm', desc: '12 cột List • 6 cột NK & Mẫu • Móng, cột, giằng, mái' },
+                { id: 'cong', label: '3. Cống', desc: '11 cột đồng bộ cả List, Nhật ký & Mẫu' },
+                { id: 'de_kfv', label: '4. Cứng hóa mặt đê', desc: '12 cột List • 5 cột NK & Mẫu • Sikadur, vai đê, gờ chắn' },
+                { id: 'san_lap', label: '5. San lấp', desc: '12 cột List • 6 cột NK & Mẫu • Đắp theo cao trình' },
               ] as const
             ).map((opt) => (
               <button
