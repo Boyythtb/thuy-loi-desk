@@ -21,6 +21,7 @@ import { EngineSetupModal } from './components/ui/EngineSetupModal';
 import type { EngineSetupState, UpdateState } from './types/desktop';
 import { DashboardView } from './components/modules/DashboardView';
 import { AiAssistantView } from './components/modules/AiAssistantView';
+import { BienBanDesignerView } from './components/modules/BienBanDesignerView';
 import { TasksView } from './components/modules/TasksView';
 import { SpreadsheetView } from './components/modules/SpreadsheetView';
 import { AttendanceView } from './components/modules/AttendanceView';
@@ -514,6 +515,7 @@ export function App() {
                 />,
               ],
               ['ai_assistant', <AiAssistantView aiSettings={db.settings.ai} notify={notify} />],
+              ['bien_ban_designer', <BienBanDesignerView notify={notify} />],
               ['file_converter', <FileConverterView notify={notify} />],
               ['doc_compare', <DocCompareView notify={notify} />],
               ['doc_translator', <DocTranslatorView aiSettings={db.settings.ai} notify={notify} />],

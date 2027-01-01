@@ -1,0 +1,762 @@
+import { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  CloudRain,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Layers,
+  Lock,
+  Plus,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
+import {
+  exportDanhMucWorkbook,
+  generateDanhMucAndNhatKy,
+  parseDtWorkbook,
+  type DanhMucRow,
+  type NhatKyRow,
+  type ParsedDtSummary,
+  type ProjectKind,
+} from '../../lib/danhMucEngine';
+
+type DesignerToolId = 'hub' | 'danh_muc_dt';
+
+interface Props {
+  notify: (msg: string, type?: 'success' | 'warning' | 'info') => void;
+}
+
+interface ToolCardSpec {
+  id: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  ready: boolean;
+  icon: 'spreadsheet' | 'diary' | 'word' | 'sluice';
+}
+
+const TOOL_CARDS: ToolCardSpec[] = [
+  {
+    id: 'danh_muc_dt',
+    title: 'Tạo Danh mục Biên bản từ DT & Bản vẽ',
+    subtitle: 'Đọc file Dự toán (Eta / GXD) + Bản vẽ, lọc bỏ mục KL=0, chia lớp đắp & ngày mưa để xuất List biên bản + Nhật ký.',
+    badge: 'Đang hoạt động',
+    ready: true,
+    icon: 'spreadsheet',
+  },
+  {
+    id: 'nhat_ky_thi_cong',
+    title: 'Xuất Nhật ký thi công chi tiết',
+    subtitle: 'Từ file Danh mục đã kiểm tra → tự động sinh file Nhật ký thi công hoàn chỉnh theo mẫu riêng của bạn.',
+    badge: 'Chờ file mẫu',
+    ready: false,
+    icon: 'diary',
+  },
+  {
+    id: 'tron_bien_ban_word',
+    title: 'Trộn Biên bản Nghiệm thu (Word)',
+    subtitle: 'Lấy dữ liệu từ sheet List biên bản để xuất hàng loạt file Word nghiệm thu công việc, vật liệu, lấy mẫu.',
+    badge: 'Sắp mở rộng',
+    ready: false,
+    icon: 'word',
+  },
+  {
+    id: 'danh_muc_cong',
+    title: 'Danh mục công trình Cống / Kè',
+    subtitle: 'Bộ quy chuẩn & trình tự riêng cho công trình Cống qua đê, Kè bảo vệ bờ, Kênh mương.',
+    badge: 'Chờ mẫu Cống',
+    ready: false,
+    icon: 'sluice',
+  },
+];
+
+function enumerateDays(startIso: string, endIso: string): string[] {
+  const s = new Date(`${startIso}T00:00:00`);
+  const e = new Date(`${endIso}T00:00:00`);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime()) || s > e) return [];
+  const res: string[] = [];
+  const cur = new Date(s);
+  let guard = 0;
+  while (cur <= e && guard < 400) {
+    const y = cur.getFullYear();
+    const m = String(cur.getMonth() + 1).padStart(2, '0');
+    const d = String(cur.getDate()).padStart(2, '0');
+    res.push(`${y}-${m}-${d}`);
+    cur.setDate(cur.getDate() + 1);
+    guard++;
+  }
+  return res;
+}
+
+function shortDateLabel(iso: string): string {
+  const [, m, d] = iso.split('-');
+  return `${d}/${m}`;
+}
+
+export function BienBanDesignerView({ notify }: Props) {
+  const [activeTool, setActiveTool] = useState<DesignerToolId>('hub');
+
+  // State cho công cụ Tạo Danh mục từ DT + Bản vẽ
+  const [projectKind, setProjectKind] = useState<ProjectKind>('de');
+  const [dtFileName, setDtFileName] = useState('');
+  const [cadFileName, setCadFileName] = useState('');
+  const [parsedDt, setParsedDt] = useState<ParsedDtSummary | null>(null);
+
+  const [projectName, setProjectName] = useState('');
+  const [locationDefault, setLocationDefault] = useState('Từ CN1A đến CN44');
+  const [startDate, setStartDate] = useState('2026-10-12');
+  const [endDate, setEndDate] = useState('2026-12-25');
+  const [rainDates, setRainDates] = useState<string[]>([]);
+  const [quickRainText, setQuickRainText] = useState('');
+
+  // Thông số đắp đất (cho Đê)
+  const [earthHeightM, setEarthHeightM] = useState(2.7);
+  const [manualLayerCm, setManualLayerCm] = useState(15);
+  const [machineLayerCm, setMachineLayerCm] = useState(30);
+  const [segmentsText, setSegmentsText] = useState('CN1A-CN9, CN9-CN17, CN17-CN24, CN24-CN36, CN36-CN44');
+
+  // Kết quả xem trước
+  const [previewTab, setPreviewTab] = useState<'bb' | 'nk' | 'vt'>('bb');
+  const [listBienBan, setListBienBan] = useState<DanhMucRow[]>([]);
+  const [nhatKy, setNhatKy] = useState<NhatKyRow[]>([]);
+  const [stats, setStats] = useState<{ workDays: number; rainDays: number } | null>(null);
+
+  const allRangeDays = useMemo(() => enumerateDays(startDate, endDate), [startDate, endDate]);
+
+  const handleDtUpload = async (file: File | null | undefined) => {
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const summary = parseDtWorkbook(buf);
+      if (summary.works.length === 0) {
+        notify('Không đọc được đầu việc có khối lượng > 0 từ file Dự toán này. Hãy kiểm tra đúng file Eta hoặc GXD.', 'warning');
+        return;
+      }
+      setDtFileName(file.name);
+      setParsedDt(summary);
+      setProjectName(summary.projectName);
+      // Tự gợi ý loại công trình nếu thấy từ khóa điếm/nhà vs đê/đường
+      if (/điếm|nhà|trụ sở/i.test(summary.projectName)) {
+        setProjectKind('diem');
+        setLocationDefault('Tại công trình');
+      } else if (/đê|mặt đường|BTNC/i.test(summary.projectName)) {
+        setProjectKind('de');
+      }
+      setListBienBan([]);
+      setNhatKy([]);
+      setStats(null);
+      notify(`Đã đọc ${summary.works.length} công tác có khối lượng (bỏ ${summary.skippedZeroCount} mục KL=0).`, 'success');
+    } catch (err) {
+      notify(`Lỗi đọc file Dự toán: ${err instanceof Error ? err.message : String(err)}`, 'warning');
+    }
+  };
+
+  const handleCadUpload = (file: File | null | undefined) => {
+    if (!file) return;
+    setCadFileName(file.name);
+    notify(`Đã gắn bản vẽ ${file.name}. Bạn có thể kiểm tra lại chiều cao đắp & phân đoạn cọc bên dưới.`, 'info');
+  };
+
+  const toggleRainDate = (iso: string) => {
+    setRainDates((prev) => (prev.includes(iso) ? prev.filter((d) => d !== iso) : [...prev, iso].sort()));
+  };
+
+  const applyQuickRainInput = () => {
+    const tokens = quickRainText
+      .split(/[,;\s]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (tokens.length === 0) return;
+    const matched: string[] = [];
+    for (const tk of tokens) {
+      const m = tk.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/);
+      if (!m) continue;
+      const dd = m[1].padStart(2, '0');
+      const mm = m[2].padStart(2, '0');
+      const yyyy = m[3];
+      const found = allRangeDays.find((iso) => {
+        const [y, mo, da] = iso.split('-');
+        return da === dd && mo === mm && (!yyyy || y === yyyy);
+      });
+      if (found) matched.push(found);
+    }
+    if (matched.length === 0) {
+      notify('Không khớp ngày nào trong khoảng Ngày bắt đầu → Ngày kết thúc (ví dụ: 21/10, 30/10).', 'warning');
+      return;
+    }
+    setRainDates((prev) => Array.from(new Set([...prev, ...matched])).sort());
+    setQuickRainText('');
+    notify(`Đã đánh dấu thêm ${matched.length} ngày mưa.`, 'success');
+  };
+
+  const handleGenerate = () => {
+    if (!parsedDt) {
+      notify('Bạn cần chọn file Dự toán (.xlsx / .xlsm / .xls) trước.', 'warning');
+      return;
+    }
+    if (projectKind === 'cong') {
+      notify('Mẫu công trình Cống đang chờ bạn bổ sung — hiện hãy chọn Đê hoặc Điếm.', 'info');
+      return;
+    }
+    try {
+      const res = generateDanhMucAndNhatKy(parsedDt, {
+        projectKind,
+        projectName: projectName || parsedDt.projectName,
+        locationDefault,
+        startDate,
+        endDate,
+        rainDates,
+        earthHeightM,
+        manualLayerCm,
+        machineLayerCm,
+        segmentsText,
+      });
+      setListBienBan(res.listBienBan);
+      setNhatKy(res.nhatKy);
+      setStats({ workDays: res.workDaysCount, rainDays: res.rainDaysCount });
+      setPreviewTab('bb');
+      notify(`Đã tạo ${res.listBienBan.length} dòng Danh mục & ${res.nhatKy.length} ngày Nhật ký!`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err), 'warning');
+    }
+  };
+
+  const handleExportExcel = () => {
+    if (!parsedDt || listBienBan.length === 0) {
+      notify('Hãy bấm "Tạo bảng xem trước" trước khi xuất file Excel.', 'warning');
+      return;
+    }
+    const blob = exportDanhMucWorkbook(projectKind, projectName || parsedDt.projectName, listBienBan, nhatKy, parsedDt);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const safeName = (projectName || 'Danh_muc_bien_ban').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+    a.download = `Danh muc - ${safeName}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify('Đã xuất file Excel Danh mục & Nhật ký thành công!', 'success');
+  };
+
+  const updateRowField = (index: number, field: 'tenCongViec' | 'viTri', value: string) => {
+    setListBienBan((prev) => prev.map((r, i) => (i === index ? { ...r, [field]: value } : r)));
+  };
+
+  if (activeTool === 'hub') {
+    return (
+      <div className="space-y-6">
+        <div className="rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50/90 via-white to-orange-50/60 p-6 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-2 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900">
+                <ClipboardList className="h-3.5 w-3.5" />
+                Xưởng Thiết kế Biên bản & Hồ sơ Nghiệm thu
+              </div>
+              <h2 className="text-2xl font-bold text-slate-900">Chọn loại biên bản cần tạo</h2>
+              <p className="max-w-2xl text-sm text-slate-600">
+                Thiết kế dạng mô-đun mở rộng — mỗi ô là một quy trình riêng (Đê, Điếm, Cống, Nhật ký thi công, Trộn Word)
+                để bạn dùng ngay và nâng cấp thêm mẫu mới dễ dàng.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {TOOL_CARDS.map((card) => (
+            <button
+              key={card.id}
+              type="button"
+              onClick={() => {
+                if (card.ready) {
+                  setActiveTool('danh_muc_dt');
+                } else {
+                  notify(`Mục "${card.title}" đã được tạo khung chờ — gửi file mẫu cho trợ lý để kích hoạt nhé!`, 'info');
+                }
+              }}
+              className={`group relative flex flex-col justify-between rounded-2xl border p-5 text-left transition-all ${
+                card.ready
+                  ? 'border-emerald-200 bg-white shadow-sm hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md cursor-pointer'
+                  : 'border-slate-200 bg-slate-50/70 opacity-85 hover:border-slate-300 cursor-pointer'
+              }`}
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div
+                    className={`flex h-11 w-11 items-center justify-center rounded-xl ${
+                      card.ready ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {card.icon === 'spreadsheet' && <FileSpreadsheet className="h-5 w-5" />}
+                    {card.icon === 'diary' && <Calendar className="h-5 w-5" />}
+                    {card.icon === 'word' && <FileText className="h-5 w-5" />}
+                    {card.icon === 'sluice' && <Layers className="h-5 w-5" />}
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                      card.ready ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-200/70 text-slate-600'
+                    }`}
+                  >
+                    {!card.ready && <Lock className="h-3 w-3" />}
+                    {card.badge}
+                  </span>
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 group-hover:text-emerald-800">{card.title}</h3>
+                  <p className="mt-1 text-sm leading-relaxed text-slate-600">{card.subtitle}</p>
+                </div>
+              </div>
+              <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs font-semibold">
+                <span className={card.ready ? 'text-emerald-700' : 'text-slate-500'}>
+                  {card.ready ? 'Mở công cụ ngay →' : 'Đang chờ mẫu chuẩn để kích hoạt'}
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // TOOL 1: Tạo Danh mục từ DT & Bản vẽ
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setActiveTool('hub')}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Danh sách loại biên bản
+          </button>
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Tạo Danh mục Biên bản & Nhật ký từ DT + Bản vẽ</h2>
+            <p className="text-xs text-slate-500">Tách riêng form Đê (19 cột) và Điếm (12 cột) • Tự bỏ mục KL = 0 • Né ngày mưa</p>
+          </div>
+        </div>
+        {listBienBan.length > 0 && (
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 cursor-pointer"
+          >
+            <Download className="h-4 w-4" />
+            Xuất file Danh mục (.xlsx)
+          </button>
+        )}
+      </div>
+
+      {/* Bước 1: Loại công trình + Nạp file DT & CAD */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          <div className="text-sm font-bold text-slate-900">1. Chọn loại công trình</div>
+          <div className="grid grid-cols-1 gap-2.5">
+            {(
+              [
+                { id: 'de', label: 'Công trình Đê / Đường', desc: 'Form 19 cột • Chia lớp đắp 15/30cm • PS/PĐ' },
+                { id: 'diem', label: 'Công trình Điếm / Nhà cửa', desc: 'Form 12 cột • Kết cấu móng, cột, giằng, mái' },
+                { id: 'cong', label: 'Công trình Cống (Sắp có)', desc: 'Chờ bạn gửi mẫu Cống để kích hoạt' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setProjectKind(opt.id);
+                  if (opt.id === 'diem') setLocationDefault('Tại công trình');
+                  if (opt.id === 'de') setLocationDefault('Từ CN1A đến CN44');
+                }}
+                className={`rounded-xl border p-3 text-left transition cursor-pointer ${
+                  projectKind === opt.id
+                    ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500'
+                    : 'border-slate-200 hover:border-slate-300 bg-white'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold text-slate-900">{opt.label}</span>
+                  {projectKind === opt.id && <CheckCircle2 className="h-4 w-4 text-emerald-600" />}
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500">{opt.desc}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4 lg:col-span-2">
+          <div className="text-sm font-bold text-slate-900">2. Nạp file Dự toán & Bản vẽ</div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/40 p-4 text-center hover:bg-emerald-50 cursor-pointer">
+              <Upload className="h-6 w-6 text-emerald-600" />
+              <span className="mt-2 text-sm font-semibold text-slate-800">
+                {dtFileName ? dtFileName : 'Chọn file Dự toán (.xlsx, .xlsm, .xls)'}
+              </span>
+              <span className="mt-1 text-xs text-slate-500">Hỗ trợ Dự toán Eta & GXD • Tự lọc bỏ mục KL = 0</span>
+              <input
+                type="file"
+                accept=".xlsx,.xlsm,.xls"
+                className="hidden"
+                onChange={(e) => handleDtUpload(e.target.files?.[0])}
+              />
+            </label>
+
+            <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/60 p-4 text-center hover:bg-slate-100/70 cursor-pointer">
+              <Layers className="h-6 w-6 text-slate-600" />
+              <span className="mt-2 text-sm font-semibold text-slate-800">
+                {cadFileName ? cadFileName : 'Chọn file Bản vẽ CAD / PDF (tùy chọn)'}
+              </span>
+              <span className="mt-1 text-xs text-slate-500">Hỗ trợ .dwg, .dxf, .pdf để đối chiếu lý trình & lớp đắp</span>
+              <input
+                type="file"
+                accept=".dwg,.dxf,.pdf"
+                className="hidden"
+                onChange={(e) => handleCadUpload(e.target.files?.[0])}
+              />
+            </label>
+          </div>
+
+          {parsedDt && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-xs text-emerald-950 flex flex-wrap items-center gap-3">
+              <span className="font-bold">Chuẩn DT: {parsedDt.software.toUpperCase()}</span>
+              <span>• {parsedDt.works.length} đầu việc có khối lượng</span>
+              <span>• Đã loại {parsedDt.skippedZeroCount} mục KL = 0</span>
+              <span>• {parsedDt.materials.length} vật tư & {parsedDt.machines.length} máy</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Bước 2: Thông tin tiến độ, ngày mưa, lớp đắp */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+        <div className="text-sm font-bold text-slate-900">3. Nhập tiến độ, ngày mưa & thông số thi công</div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+          <div className="md:col-span-2">
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Tên công trình</label>
+            <input
+              type="text"
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              placeholder="VD: Sửa chữa, gia cố mặt đê đoạn K26+650 - K27+700..."
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Ngày bắt đầu</label>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Ngày kết thúc</label>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+          <div className="md:col-span-2">
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Vị trí / Lý trình mặc định</label>
+            <input
+              type="text"
+              value={locationDefault}
+              onChange={(e) => setLocationDefault(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+          {projectKind === 'de' && (
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Chiều cao đắp TB (m)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0.3"
+                  value={earthHeightM}
+                  onChange={(e) => setEarthHeightM(Number(e.target.value) || 1.5)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Đầm cóc (cm)</label>
+                  <input
+                    type="number"
+                    min="10"
+                    max="30"
+                    value={manualLayerCm}
+                    onChange={(e) => setManualLayerCm(Number(e.target.value) || 15)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Đầm máy (cm)</label>
+                  <input
+                    type="number"
+                    min="15"
+                    max="50"
+                    value={machineLayerCm}
+                    onChange={(e) => setMachineLayerCm(Number(e.target.value) || 30)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        {projectKind === 'de' && (
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Phân đoạn lý trình đắp đất (ngăn cách bằng dấu phẩy)
+            </label>
+            <input
+              type="text"
+              value={segmentsText}
+              onChange={(e) => setSegmentsText(e.target.value)}
+              placeholder="VD: CN1A-CN9, CN9-CN17, CN17-CN24, CN24-CN36, CN36-CN44"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+        )}
+
+        {/* Chọn ngày mưa */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+              <CloudRain className="h-4 w-4 text-sky-600" />
+              Chọn ngày mưa (bấm vào ngày để đánh dấu nghỉ thi công — đã chọn {rainDates.length} ngày mưa)
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={quickRainText}
+                onChange={(e) => setQuickRainText(e.target.value)}
+                placeholder="Nhập nhanh: 21/10, 30/10, 08/11..."
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs focus:border-sky-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={applyQuickRainInput}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Áp dụng
+              </button>
+              {rainDates.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setRainDates([])}
+                  className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                >
+                  Xóa hết
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pr-1">
+            {allRangeDays.map((iso) => {
+              const isRain = rainDates.includes(iso);
+              return (
+                <button
+                  key={iso}
+                  type="button"
+                  onClick={() => toggleRainDate(iso)}
+                  className={`rounded-lg px-2 py-1 text-xs font-medium transition cursor-pointer ${
+                    isRain
+                      ? 'bg-rose-600 text-white shadow-sm'
+                      : 'bg-white text-slate-700 border border-slate-200 hover:border-sky-400'
+                  }`}
+                >
+                  {shortDateLabel(iso)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="text-xs text-slate-500">
+            {stats
+              ? `Đang hiển thị: ${stats.workDays} ngày làm việc, ${stats.rainDays} ngày mưa nghỉ.`
+              : 'Sau khi chọn đủ thông tin, bấm "Tạo bảng xem trước" để kiểm tra trước khi xuất Excel.'}
+          </div>
+          <button
+            type="button"
+            onClick={handleGenerate}
+            className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 cursor-pointer"
+          >
+            <Sparkles className="h-4 w-4 text-amber-400" />
+            Tạo bảng xem trước
+          </button>
+        </div>
+      </div>
+
+      {/* Bước 3: Bảng xem trước & sửa trực tiếp */}
+      {listBienBan.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex gap-2">
+              {(
+                [
+                  { id: 'bb', label: `List bien ban (${listBienBan.length} dòng)` },
+                  { id: 'nk', label: `Nhật ký (${nhatKy.length} ngày)` },
+                  { id: 'vt', label: `Vật tư & Máy (${(parsedDt?.materials.length || 0) + (parsedDt?.machines.length || 0)})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setPreviewTab(tab.id)}
+                  className={`rounded-xl px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
+                    previewTab === tab.id ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
+            >
+              <Download className="h-4 w-4" />
+              Xuất file Excel (.xlsx)
+            </button>
+          </div>
+
+          {previewTab === 'bb' && (
+            <div className="max-h-[460px] overflow-auto rounded-xl border border-slate-200">
+              <table className="w-full border-collapse text-xs">
+                <thead className="sticky top-0 bg-slate-800 text-white">
+                  <tr>
+                    <th className="p-2 text-center w-12">STT</th>
+                    <th className="p-2 text-left min-w-[260px]">Tên công việc (bấm để sửa)</th>
+                    <th className="p-2 text-left min-w-[160px]">Vị trí (Lý trình)</th>
+                    <th className="p-2 text-center">Ngày NT</th>
+                    <th className="p-2 text-center">Ngày YC</th>
+                    {projectKind === 'de' && <th className="p-2 text-center">Bắt đầu → Kết thúc</th>}
+                    {projectKind === 'de' && <th className="p-2 text-center">Lấy mẫu K</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {listBienBan.map((row, idx) => (
+                    <tr key={idx} className={row._isGroupHeader ? 'bg-sky-50 font-semibold' : idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                      <td className="border-t border-slate-200 p-2 text-center">{row.stt}</td>
+                      <td className="border-t border-slate-200 p-1.5">
+                        <input
+                          type="text"
+                          value={row.tenCongViec}
+                          onChange={(e) => updateRowField(idx, 'tenCongViec', e.target.value)}
+                          className="w-full bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400 rounded"
+                        />
+                      </td>
+                      <td className="border-t border-slate-200 p-1.5">
+                        <input
+                          type="text"
+                          value={row.viTri}
+                          onChange={(e) => updateRowField(idx, 'viTri', e.target.value)}
+                          className="w-full bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400 rounded"
+                        />
+                      </td>
+                      <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
+                        {row.ngayNT}/{row.thangNT}/{row.namNT}
+                      </td>
+                      <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
+                        {row.ngayYC}/{row.thangYC}/{row.namYC}
+                      </td>
+                      {projectKind === 'de' && (
+                        <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
+                          {row.ngayBatDau} → {row.ngayKetThuc} ({row.soNgay}n)
+                        </td>
+                      )}
+                      {projectKind === 'de' && (
+                        <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
+                          {row.ngayLayMauDoChat}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {previewTab === 'nk' && (
+            <div className="max-h-[460px] overflow-auto rounded-xl border border-slate-200">
+              <table className="w-full border-collapse text-xs">
+                <thead className="sticky top-0 bg-slate-800 text-white">
+                  <tr>
+                    <th className="p-2 text-center w-12">STT</th>
+                    <th className="p-2 text-left">Tên công việc</th>
+                    <th className="p-2 text-left w-56">Vị trí (Lý trình)</th>
+                    <th className="p-2 text-center w-28">Ngày NT</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {nhatKy.map((row) => (
+                    <tr key={row.stt} className={row.isRain ? 'bg-rose-50 text-rose-800 italic' : row.stt % 2 === 0 ? 'bg-slate-50' : 'bg-white'}>
+                      <td className="border-t border-slate-200 p-2 text-center">{row.stt}</td>
+                      <td className="border-t border-slate-200 p-2 whitespace-pre-line">{row.tenCongViec}</td>
+                      <td className="border-t border-slate-200 p-2">{row.viTri}</td>
+                      <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
+                        {row.ngayNT}/{row.thangNT}/{row.namNT}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {previewTab === 'vt' && parsedDt && (
+            <div className="max-h-[460px] overflow-auto rounded-xl border border-slate-200">
+              <table className="w-full border-collapse text-xs">
+                <thead className="sticky top-0 bg-slate-800 text-white">
+                  <tr>
+                    <th className="p-2 text-center w-24">Nhóm</th>
+                    <th className="p-2 text-center w-28">Mã hiệu</th>
+                    <th className="p-2 text-left">Tên vật tư / Máy</th>
+                    <th className="p-2 text-center w-20">Đơn vị</th>
+                    <th className="p-2 text-right w-32">Khối lượng DT</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {parsedDt.materials.map((m, i) => (
+                    <tr key={`m-${i}`} className={i % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                      <td className="border-t border-slate-200 p-2 text-center">Vật liệu</td>
+                      <td className="border-t border-slate-200 p-2 text-center">{m.code}</td>
+                      <td className="border-t border-slate-200 p-2">{m.name}</td>
+                      <td className="border-t border-slate-200 p-2 text-center">{m.unit}</td>
+                      <td className="border-t border-slate-200 p-2 text-right">{m.volume.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}</td>
+                    </tr>
+                  ))}
+                  {parsedDt.machines.map((m, i) => (
+                    <tr key={`mc-${i}`} className={i % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                      <td className="border-t border-slate-200 p-2 text-center">Máy TC</td>
+                      <td className="border-t border-slate-200 p-2 text-center">{m.code}</td>
+                      <td className="border-t border-slate-200 p-2">{m.name}</td>
+                      <td className="border-t border-slate-200 p-2 text-center">{m.unit}</td>
+                      <td className="border-t border-slate-200 p-2 text-right">{m.volume.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -8,6 +8,7 @@ export interface ModuleConfig {
   iconName:
     | 'LayoutDashboard'
     | 'Sparkles'
+    | 'ClipboardList'
     | 'RefreshCw'
     | 'GitCompareArrows'
     | 'Languages'
@@ -50,6 +51,14 @@ export const APP_MODULES: ModuleConfig[] = [
     shortLabel: 'Trợ lý AI',
     description: 'Hỏi đáp công việc, đọc file & xuất thẳng Word (.docx) / Excel (.xlsx)',
     iconName: 'Sparkles',
+    group: 'Chính',
+  },
+  {
+    id: 'bien_ban_designer',
+    label: 'Thiết kế biên bản',
+    shortLabel: 'Biên bản',
+    description: 'Từ file Dự toán & Bản vẽ → xuất Danh mục Biên bản, Nhật ký & mở rộng nhiều loại biên bản',
+    iconName: 'ClipboardList',
     group: 'Chính',
   },
   {

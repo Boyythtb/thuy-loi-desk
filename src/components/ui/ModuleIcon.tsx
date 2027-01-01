@@ -1,6 +1,7 @@
 import {
   LayoutDashboard,
   Sparkles,
+  ClipboardList,
   RefreshCw,
   GitCompareArrows,
   Languages,
@@ -28,6 +29,8 @@ export function ModuleIcon({
       return <LayoutDashboard className={className} />;
     case 'Sparkles':
       return <Sparkles className={className} />;
+    case 'ClipboardList':
+      return <ClipboardList className={className} />;
     case 'RefreshCw':
       return <RefreshCw className={className} />;
     case 'GitCompareArrows':

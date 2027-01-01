@@ -1,6 +1,7 @@
 export type ModuleId =
   | 'dashboard'
   | 'ai_assistant'
+  | 'bien_ban_designer'
   | 'file_converter'
   | 'doc_compare'
   | 'doc_translator'
