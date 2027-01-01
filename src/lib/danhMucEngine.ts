@@ -275,20 +275,50 @@ export function parseDtWorkbook(buffer: ArrayBuffer): ParsedDtSummary {
           if (cand && !isGxdTypeNoise(cand)) projectName = cand;
         }
       }
+      let hdrIdx = -1;
+      let cStt = 0;
+      let cCode = 3;
+      let cName = 5;
+      let cUnit = 6;
+      let cVol = 7;
+      for (let i = 0; i < Math.min(25, rows.length); i++) {
+        const lower = (rows[i] || []).map((c) => cleanText(c).toLowerCase());
+        const idxName = lower.findIndex((c) => /nội dung công việc|tên công việc|danh mục công/.test(c));
+        const idxUnit = lower.findIndex((c) => /^đơn vị|^đvt/.test(c));
+        const idxVol = lower.findIndex((c) => /khối lượng/.test(c));
+        if (idxName >= 0 && idxUnit >= 0 && idxVol >= 0) {
+          hdrIdx = i;
+          const idxStt = lower.findIndex((c) => /^stt$/.test(c));
+          if (idxStt >= 0) cStt = idxStt;
+          const idxCode = lower.findIndex((c) => /mã hiệu/.test(c));
+          if (idxCode >= 0) cCode = idxCode;
+          cName = idxName;
+          cUnit = idxUnit;
+          cVol = idxVol;
+          break;
+        }
+      }
       let currentSection = sName === 'Du toan LD' ? 'Lắp đặt thiết bị' : '';
-      for (let i = 7; i < rows.length; i++) {
+      const startRow = hdrIdx >= 0 ? hdrIdx + 1 : 7;
+      for (let i = startRow; i < rows.length; i++) {
         const r = rows[i] || [];
-        const code = cleanText(r[3]) || cleanText(r[4]);
-        const name = cleanText(r[5]);
-        const unit = cleanText(r[6]);
-        const kl = toNumber(r[7]);
-        if (!name) continue;
+        const stt = cleanText(r[cStt]) || cleanText(r[0]) || cleanText(r[1]);
+        const code =
+          cleanText(r[cCode]) ||
+          (cCode + 1 < cName ? cleanText(r[cCode + 1]) : '') ||
+          cleanText(r[3]) ||
+          cleanText(r[4]);
+        const name = cleanText(r[cName]);
+        const unit = cleanText(r[cUnit]);
+        const kl = toNumber(r[cVol]);
+        if (!name || /^\[?\d+\]?$/.test(name)) continue;
         if (!unit && !code) {
           currentSection = name;
           continue;
         }
         if (/^(Tổng|Cộng)/i.test(name)) continue;
         if (unit) {
+          if (!code && !/^\d+$/.test(stt)) continue;
           if (kl > 0) {
             works.push({ code, name, unit, volume: kl, section: currentSection });
           } else {
@@ -645,15 +675,25 @@ export function generateDanhMucAndNhatKy(
         execText: 'Bả matit và sơn hoàn thiện trong, ngoài nhà điếm.',
       });
     }
+    if (hasWork(dt.works, /đá dăm|cấp phối/i)) {
+      templates.push({
+        ten: 'Nghiệm thu rải đá dăm lót mái kè & sân nền điếm canh đê',
+        viTri: locMain,
+        rStart: 0.91,
+        rEnd: 0.94,
+        noiDung: 'Đá dăm lót rải đều, đúng chiều dày và độ chặt thiết kế.',
+        execText: 'Rải đá dăm lót mái kè và sân nền điếm canh đê.',
+      });
+    }
     if (hasWork(dt.works, /kè đá|đá hộc|bệ/i)) {
       templates.push({
-        ten: 'Nghiệm thu xây mái đá kè phía sau điếm & bệ để vật tư',
+        ten: 'Nghiệm thu xây đá hộc mái kè phía sau điếm & bệ để vật tư',
         viTri: locMain,
         rStart: 0.93,
         rEnd: 0.97,
         sampleText: 'Lấy mẫu vữa xây mái đá kè & bê tông bệ để vật tư',
         noiDung: 'Kè đá phía sau và bệ để vật tư xây/đổ đúng kích thước, chắc chắn.',
-        execText: 'Xây mái đá kè phía sau điếm và đổ bê tông bệ để vật tư.',
+        execText: 'Xây đá hộc mái kè phía sau điếm và đổ bê tông bệ để vật tư.',
       });
     }
     templates.push({
@@ -808,7 +848,6 @@ export function generateDanhMucAndNhatKy(
           rStart: pStart,
           rEnd: pStart + pSpan * 0.9,
           sampleText: `Lấy mẫu bê tông cọc BTCT đại trà (Đợt ${p})`,
-          sampleMode: 'start',
           noiDung: `Cọc đại trà đợt ${p} ép đúng tim, đủ lực ép và độ sâu thiết kế.`,
           execText: `Ép cọc BTCT đại trà xử lý nền đợt ${p}/${nPileDays}.`,
         });
@@ -901,7 +940,7 @@ export function generateDanhMucAndNhatKy(
       execText: 'Đổ bê tông trần cống, dầm cầu, đan cầu và sàn công tác.',
     });
 
-    if (hasWork(dt.works, /cánh van|phai|vít me|máy đóng mở|pa lăng|lan can|cơ khí|dàn van/i)) {
+    if (hasWork(dt.works, /cánh van|hèm phai|khe phai|phai dự phòng|dàn van/i)) {
       templates.push({
         ten: 'Nghiệm thu sản xuất & lắp đặt cánh van, hèm phai, phai dự phòng',
         viTri: 'Dàn van cống',
@@ -910,13 +949,25 @@ export function generateDanhMucAndNhatKy(
         noiDung: 'Cánh van, hèm phai chế tạo đúng kích thước, gioăng cao su kín nước đạt yêu cầu.',
         execText: 'Sản xuất và lắp đặt cánh van, hèm phai, phai dự phòng.',
       });
+    }
+    if (hasWork(dt.works, /máy đóng mở|vít me|vít nâng|pa lăng|tời|cơ khí/i)) {
       templates.push({
-        ten: 'Nghiệm thu lắp đặt máy đóng mở, lan can cầu & thử nghiệm vận hành cơ khí thủy công',
-        viTri: 'Dàn van & cầu công tác',
+        ten: 'Nghiệm thu lắp đặt máy đóng mở & thử nghiệm vận hành cơ khí thủy công',
+        viTri: 'Dàn van cống',
         rStart: 0.8,
         rEnd: 0.84,
-        noiDung: 'Máy đóng mở, lan can lắp đặt chắc chắn; thử vận hành đóng mở trơn tru, kín nước.',
-        execText: 'Lắp đặt máy đóng mở, lan can cầu và thử vận hành thiết bị.',
+        noiDung: 'Máy đóng mở lắp đặt chắc chắn; thử vận hành đóng mở trơn tru, kín nước.',
+        execText: 'Lắp đặt máy đóng mở và thử vận hành thiết bị cơ khí thủy công.',
+      });
+    }
+    if (hasWork(dt.works, /lan can/i)) {
+      templates.push({
+        ten: 'Nghiệm thu sản xuất & lắp đặt lan can cầu công tác',
+        viTri: 'Cầu công tác',
+        rStart: 0.8,
+        rEnd: 0.84,
+        noiDung: 'Lan can cầu công tác gia công lắp đặt chắc chắn, đúng kích thước và sơn bảo vệ.',
+        execText: 'Gia công, lắp đặt và sơn lan can cầu công tác.',
       });
     }
 
@@ -966,6 +1017,26 @@ export function generateDanhMucAndNhatKy(
         rEnd: 0.98,
         noiDung: 'Đê quây và cừ thép đã thu dọn sạch sẽ, khơi thông dòng chảy thượng hạ lưu.',
         execText: 'Phá dỡ đê quây, nhổ cừ Larsen và thanh thải dòng chảy.',
+      });
+    }
+    if (hasWork(dt.works, /sơn\s*(tường|cửa|nước|bả|dầu)|quét\s*vôi/i)) {
+      templates.push({
+        ten: 'Nghiệm thu sơn tường, kết cấu & hoàn thiện công trình',
+        viTri: 'Thân cống & nhà quản lý',
+        rStart: 0.92,
+        rEnd: 0.96,
+        noiDung: 'Bề mặt sơn đều màu, bám dính tốt, đúng chủng loại thiết kế.',
+        execText: 'Sơn tường và hoàn thiện bề mặt kết cấu công trình.',
+      });
+    }
+    if (hasWork(dt.works, /láng\s*(mặt đường\s*)?nhựa|tưới\s*nhựa|bê tông nhựa|btnc/i)) {
+      templates.push({
+        ten: 'Nghiệm thu tưới nhựa & láng nhựa mặt đường qua cống',
+        viTri: 'Mặt đường qua cống',
+        rStart: 0.93,
+        rEnd: 0.97,
+        noiDung: 'Mặt đường láng nhựa đúng hàm lượng nhựa, đá dăm, phẳng đều và êm thuận.',
+        execText: 'Tưới nhựa và láng nhựa mặt đường qua cống.',
       });
     }
 
@@ -1190,10 +1261,21 @@ export function generateDanhMucAndNhatKy(
       });
     }
 
+    if (hasWork(dt.works, /đào\s*(đất|móng|hố|khuôn|rãnh|bùn)/i)) {
+      templates.push({
+        ten: 'Nghiệm thu đào đất nền, đào khuôn đường & hố móng công trình',
+        viTri: locMain,
+        rStart: 0.14,
+        rEnd: 0.2,
+        noiDung: 'Đào đất nền, khuôn đường và hố móng đúng cao độ, kích thước thiết kế.',
+        execText: 'Đào đất nền, đào khuôn đường và hố móng công trình.',
+      });
+    }
+
     const elevations = ['+0,85', '+1,05', '+1,30', '+1,60'];
     effectiveSegs.forEach((seg, segIdx) => {
-      const segSpan = 0.78 / effectiveSegs.length;
-      const segBase = 0.17 + segIdx * segSpan;
+      const segSpan = 0.56 / effectiveSegs.length;
+      const segBase = 0.18 + segIdx * segSpan;
       if (hasWork(dt.works, /cọc tre|phên nứa/i) || hasMat(dt.materials, /cọc tre|phên nứa/i)) {
         templates.push({
           ten: `Nghiệm thu đóng cọc tre, lắp dựng phên nứa (${seg})`,
@@ -1219,6 +1301,71 @@ export function generateDanhMucAndNhatKy(
         });
       });
     });
+
+    if (hasWork(dt.works, /cốt thép|ván khuôn|cốp pha/i)) {
+      templates.push({
+        ten: 'Nghiệm thu lắp dựng, tháo dỡ ván khuôn & cốt thép các hạng mục công trình',
+        viTri: locMain,
+        rStart: 0.72,
+        rEnd: 0.78,
+        noiDung: 'Ván khuôn kín khít, cốt thép gia công lắp dựng đúng chủng loại và thiết kế.',
+        execText: 'Gia công lắp dựng cốt thép và ván khuôn các hạng mục.',
+      });
+    }
+    if (hasWork(dt.works, /bê tông(?!\s*nhựa)|bt\s*m|btct/i)) {
+      templates.push({
+        ten: 'Nghiệm thu đổ bê tông các hạng mục kết cấu công trình',
+        viTri: locMain,
+        rStart: 0.76,
+        rEnd: 0.83,
+        sampleText: 'Lấy mẫu bê tông kết cấu công trình',
+        noiDung: 'Bê tông đổ, đầm, bảo dưỡng đúng quy trình, đạt mác thiết kế.',
+        execText: 'Đổ bê tông các hạng mục kết cấu công trình.',
+      });
+    }
+    if (hasWork(dt.works, /đúc\s*sẵn|tấm\s*lát|tấm\s*đan|bó vỉa|ống cống/i)) {
+      templates.push({
+        ten: 'Nghiệm thu sản xuất & lắp đặt cấu kiện bê tông đúc sẵn, tấm đan',
+        viTri: locMain,
+        rStart: 0.78,
+        rEnd: 0.85,
+        sampleText: 'Lấy mẫu bê tông cấu kiện đúc sẵn, tấm đan',
+        noiDung: 'Cấu kiện tấm đan đúc sẵn đạt cường độ và lắp đặt đúng vị trí thiết kế.',
+        execText: 'Sản xuất và lắp đặt cấu kiện đúc sẵn, tấm đan.',
+      });
+    }
+    if (hasWork(dt.works, /cấp phối|đá dăm|đệm\s*(cát|đá)/i)) {
+      templates.push({
+        ten: 'Nghiệm thu rải, lu lèn lớp móng cấp phối đá dăm đạt độ chặt thiết kế',
+        viTri: locMain,
+        rStart: 0.82,
+        rEnd: 0.89,
+        hasSample: true,
+        sampleText: 'Lấy mẫu kiểm tra độ chặt cấp phối đá dăm',
+        noiDung: 'Cấp phối đá dăm rải, lu lèn đạt độ chặt và cao độ thiết kế.',
+        execText: 'Rải, lu lèn lớp móng cấp phối đá dăm.',
+      });
+    }
+    if (hasWork(dt.works, /láng\s*(mặt đường\s*)?nhựa|tưới\s*nhựa|bê tông nhựa|btnc/i)) {
+      templates.push({
+        ten: 'Nghiệm thu tưới nhựa & láng nhựa mặt đường hoàn thiện',
+        viTri: locMain,
+        rStart: 0.88,
+        rEnd: 0.94,
+        noiDung: 'Mặt đường láng nhựa thi công đúng quy trình, hàm lượng nhựa và độ phẳng đạt yêu cầu.',
+        execText: 'Tưới nhựa và láng nhựa mặt đường.',
+      });
+    }
+    if (hasWork(dt.works, /mái tôn|vì kèo|xà gồ|cửa\s*(đi|sổ)|quét\s*vôi|sơn\s*(tường|cửa|nước)|điện|chiếu sáng/i)) {
+      templates.push({
+        ten: 'Nghiệm thu lắp đặt mái tôn, cửa, hệ thống điện & hoàn thiện',
+        viTri: locMain,
+        rStart: 0.91,
+        rEnd: 0.96,
+        noiDung: 'Cửa, mái tôn, hệ thống điện lắp đặt an toàn, đúng chủng loại thiết kế.',
+        execText: 'Lắp đặt mái tôn, cửa và hệ thống điện hoàn thiện.',
+      });
+    }
 
     templates.push({
       ten: 'Nghiệm thu thu dọn vệ sinh, hoàn trả mặt bằng công trình',
@@ -1620,6 +1767,26 @@ export function generateDanhMucAndNhatKy(
     }
 
     // Tường khóa cuối kè & Khung dầm mái kè (đơn lẻ 1,3,5... / đơn chẵn 2,4,6...)
+    if (hasWork(dt.works, /cọc tre|đóng cọc/i)) {
+      templates.push({
+        ten: 'Nghiệm thu đóng cọc tre gia cố nền móng kè',
+        viTri: locMain,
+        rStart: 0.34,
+        rEnd: 0.38,
+        noiDung: 'Cọc tre đóng đúng mật độ, chiều dài và vị trí thiết kế.',
+        execText: 'Đóng cọc tre gia cố nền móng kè.',
+      });
+    }
+    if (hasWork(dt.works, /đào\s*(đất|móng|hố|khuôn|rãnh|bùn)/i)) {
+      templates.push({
+        ten: 'Nghiệm thu đào đất, đào móng công trình kè',
+        viTri: locMain,
+        rStart: 0.36,
+        rEnd: 0.42,
+        noiDung: 'Hố móng đào đúng cao độ, kích thước, mái dốc và thoát nước hố móng theo thiết kế.',
+        execText: 'Đào đất, đào móng công trình kè.',
+      });
+    }
     if (hasWork(dt.works, /bạt|đào|đắp|vải địa|đá dăm/i)) {
       templates.push({
         ten: 'Nghiệm thu đào, đắp, bạt đất mái kè, cơ kè + trải vải địa kỹ thuật + rải đá dăm lót (chân dầm + cơ kè)',
@@ -1698,15 +1865,35 @@ export function generateDanhMucAndNhatKy(
         execText: 'Đổ bê tông đường đỉnh kè.',
       });
     }
-    if (hasWork(dt.works, /bậc lên xuống|xây trát/i)) {
+    if (hasWork(dt.works, /bậc lên xuống|xây trát|xây\s*(tường|gạch)/i)) {
       templates.push({
-        ten: 'Nghiệm thu xây trát hoàn thiện bậc lên xuống mái kè',
+        ten: 'Nghiệm thu xây gạch, xây trát hoàn thiện bậc lên xuống & tường chắn mái kè',
         viTri: locMain,
         rStart: 0.85,
         rEnd: 0.89,
-        sampleText: 'Lấy mẫu vữa xây trát bậc lên xuống mái kè',
-        noiDung: 'Bậc lên xuống mái kè xây trát phẳng đẹp, chắc chắn, đúng vị trí thiết kế.',
-        execText: 'Xây trát hoàn thiện bậc lên xuống mái kè.',
+        sampleText: 'Lấy mẫu vữa xây trát bậc lên xuống & tường chắn kè',
+        noiDung: 'Bậc lên xuống và tường chắn mái kè xây trát phẳng đẹp, chắc chắn, đúng vị trí thiết kế.',
+        execText: 'Xây gạch, xây trát hoàn thiện bậc lên xuống và tường chắn mái kè.',
+      });
+    }
+    if (hasWork(dt.works, /cày xới|bê tông nhựa|btnc|láng\s*(mặt đường\s*)?nhựa/i)) {
+      templates.push({
+        ten: 'Nghiệm thu xử lý mặt đường & hoàn trả mặt đường bê tông nhựa đỉnh kè',
+        viTri: locMain,
+        rStart: 0.89,
+        rEnd: 0.94,
+        noiDung: 'Mặt đường bê tông nhựa hoàn trả phẳng đều, đạt độ chặt và cao độ thiết kế.',
+        execText: 'Cày xới, xử lý và thảm hoàn trả mặt đường bê tông nhựa đỉnh kè.',
+      });
+    }
+    if (hasWork(dt.works, /sơn\s*(tường|cửa|nước|bả|dầu)|quét\s*vôi/i)) {
+      templates.push({
+        ten: 'Nghiệm thu sơn tường & hoàn thiện hạng mục phụ trợ kè',
+        viTri: locMain,
+        rStart: 0.92,
+        rEnd: 0.96,
+        noiDung: 'Bề mặt sơn tường đều màu, bám dính tốt, đúng chủng loại thiết kế.',
+        execText: 'Sơn tường và hoàn thiện hạng mục phụ trợ kè.',
       });
     }
     templates.push({
