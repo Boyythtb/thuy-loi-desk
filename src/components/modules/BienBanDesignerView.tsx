@@ -23,6 +23,7 @@ import {
   parsePdfDrawingText,
   type DanhMucRow,
   type DrawingExtractedInfo,
+  type LayMauRow,
   type NhatKyRow,
   type ParsedDtSummary,
   type ProjectKind,
@@ -134,9 +135,10 @@ export function BienBanDesignerView({ notify }: Props) {
   const [segmentsText, setSegmentsText] = useState('CN1A-CN9, CN9-CN17, CN17-CN24, CN24-CN36, CN36-CN44');
 
   // Kết quả xem trước
-  const [previewTab, setPreviewTab] = useState<'bb' | 'nk' | 'vt'>('bb');
+  const [previewTab, setPreviewTab] = useState<'bb' | 'nk' | 'lm' | 'vt'>('bb');
   const [listBienBan, setListBienBan] = useState<DanhMucRow[]>([]);
   const [nhatKy, setNhatKy] = useState<NhatKyRow[]>([]);
+  const [layMau, setLayMau] = useState<LayMauRow[]>([]);
   const [stats, setStats] = useState<{ workDays: number; rainDays: number } | null>(null);
 
   // State cho Ô 2 & Ô 3 (Xuất Word Nhật ký & Phiếu YC + BBNT)
@@ -260,6 +262,7 @@ export function BienBanDesignerView({ notify }: Props) {
       }
       setListBienBan([]);
       setNhatKy([]);
+      setLayMau([]);
       setStats(null);
       notify(`Đã đọc ${summary.works.length} công tác có khối lượng (bỏ ${summary.skippedZeroCount} mục KL=0).`, 'success');
     } catch (err) {
@@ -382,9 +385,10 @@ export function BienBanDesignerView({ notify }: Props) {
       });
       setListBienBan(res.listBienBan);
       setNhatKy(res.nhatKy);
+      setLayMau(res.layMau);
       setStats({ workDays: res.workDaysCount, rainDays: res.rainDaysCount });
       setPreviewTab('bb');
-      notify(`Đã tạo ${res.listBienBan.length} dòng Danh mục & ${res.nhatKy.length} ngày Nhật ký!`, 'success');
+      notify(`Đã tạo ${res.listBienBan.length} dòng Danh mục, ${res.nhatKy.length} ngày Nhật ký & ${res.layMau.length} dòng Lấy mẫu!`, 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), 'warning');
     }
@@ -395,7 +399,7 @@ export function BienBanDesignerView({ notify }: Props) {
       notify('Hãy bấm "Tạo bảng xem trước" trước khi xuất file Excel.', 'warning');
       return;
     }
-    const blob = await exportDanhMucWorkbook(projectKind, projectName || parsedDt.projectName, listBienBan, nhatKy, parsedDt);
+    const blob = await exportDanhMucWorkbook(projectKind, projectName || parsedDt.projectName, listBienBan, nhatKy, parsedDt, layMau);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1242,6 +1246,7 @@ export function BienBanDesignerView({ notify }: Props) {
                 [
                   { id: 'bb', label: `List bien ban (${listBienBan.length} dòng)` },
                   { id: 'nk', label: `Nhật ký (${nhatKy.length} ngày)` },
+                  { id: 'lm', label: `Lấy mẫu (${layMau.length} mẫu)` },
                   { id: 'vt', label: `Vật tư & Máy (${(parsedDt?.materials.length || 0) + (parsedDt?.machines.length || 0)})` },
                 ] as const
               ).map((tab) => (
@@ -1346,6 +1351,41 @@ export function BienBanDesignerView({ notify }: Props) {
                       <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
                         {row.ngayNT}/{row.thangNT}/{row.namNT}
                       </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {previewTab === 'lm' && (
+            <div className="max-h-[460px] overflow-auto rounded-xl border border-slate-200">
+              <table className="w-full border-collapse text-xs">
+                <thead className="sticky top-0 bg-slate-800 text-white">
+                  <tr>
+                    <th className="p-2 text-center w-12">STT</th>
+                    <th className="p-2 text-left">Tên công việc lấy mẫu</th>
+                    {projectKind !== 'cong' && <th className="p-2 text-left w-56">Vị trí (Lý trình)</th>}
+                    <th className="p-2 text-center w-28">Ngày lấy mẫu</th>
+                    {projectKind === 'cong' && <th className="p-2 text-center w-28">Ngày YC</th>}
+                    {projectKind === 'cong' && <th className="p-2 text-left min-w-[200px]">Nội dung</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {layMau.map((row, i) => (
+                    <tr key={row.stt} className={i % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                      <td className="border-t border-slate-200 p-2 text-center">{row.stt}</td>
+                      <td className="border-t border-slate-200 p-2">{row.tenCongViec}</td>
+                      {projectKind !== 'cong' && <td className="border-t border-slate-200 p-2">{row.viTri}</td>}
+                      <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
+                        {row.ngayNT}/{row.thangNT}/{row.namNT}
+                      </td>
+                      {projectKind === 'cong' && (
+                        <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
+                          {row.ngayYC}/{row.thangYC}/{row.namYC}
+                        </td>
+                      )}
+                      {projectKind === 'cong' && <td className="border-t border-slate-200 p-2">{row.noiDung}</td>}
                     </tr>
                   ))}
                 </tbody>
