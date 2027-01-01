@@ -1,0 +1,604 @@
+import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
+import { parseDtWorkbook } from './danhMucEngine';
+
+export interface KlItemRow {
+  name: string;
+  unit: string;
+  contractVol: number;
+  actualVol: number;
+  note?: string;
+}
+
+export interface KlSubSection {
+  title: string;
+  items: KlItemRow[];
+}
+
+export interface KlHangMuc {
+  id: string;
+  title: string;
+  sourceFiles: string[];
+  subSections: KlSubSection[];
+}
+
+export interface KlHatMember {
+  unitName: string;
+  leaderName: string;
+  inspectorName: string;
+}
+
+export interface KlMetaInfo {
+  reportName: string;
+  packageName: string;
+  contractorUnit: string;
+  acceptanceDateText: string;
+  decisionRef: string;
+  contractRef: string;
+  startDateText: string;
+  endDateText: string;
+  investorUnit: string;
+  investorMembersText: string;
+  qldaUnit: string;
+  qldaPerson1: string;
+  qldaRole1: string;
+  qldaPerson2: string;
+  qldaRole2: string;
+  tvgsUnit: string;
+  tvgsPerson1: string;
+  tvgsRole1: string;
+  tvgsPerson2: string;
+  tvgsRole2: string;
+  tvgsPerson3: string;
+  tvgsRole3: string;
+  contractorSigner1: string;
+  contractorRole1: string;
+  contractorSigner2: string;
+  contractorRole2: string;
+  designUnit: string;
+  designPerson1: string;
+  designRole1: string;
+  hatList: KlHatMember[];
+}
+
+export const DEFAULT_KL_META: KlMetaInfo = {
+  reportName: 'Duy tu bảo dưỡng đê điều năm 2026, tỉnh Hưng Yên',
+  packageName: 'Thi công xây dựng công trình thuộc Báo cáo kinh tế - kỹ thuật Duy tu bảo dưỡng đê điều năm 2026, tỉnh Hưng Yên',
+  contractorUnit: 'Công ty Cổ phần Xây dựng Hải Phong',
+  acceptanceDateText: 'ngày …… tháng …… năm 2026',
+  decisionRef: 'Căn cứ Quyết định số .../QĐ-ĐĐ-QLĐĐ ngày .../.../2026 về việc phê duyệt Báo cáo kinh tế - kỹ thuật công trình',
+  contractRef: 'Căn cứ Hợp đồng số .../HĐTC ngày .../.../2026 và các Phụ lục điều chỉnh hợp đồng (nếu có)',
+  startDateText: 'ngày …. tháng …. năm 2026',
+  endDateText: 'ngày …. tháng …. năm 2026',
+  investorUnit: 'Chi cục Thủy lợi tỉnh Hưng Yên',
+  investorMembersText: 'Ông: ..................... - Phó Chi cục trưởng\nÔng: ..................... - Trưởng phòng Quản lý đê điều',
+  qldaUnit: 'Công ty TNHH Đầu tư xây dựng Trường Sơn 269',
+  qldaPerson1: '',
+  qldaRole1: 'Giám đốc',
+  qldaPerson2: '',
+  qldaRole2: 'Giám đốc QLDA',
+  tvgsUnit: 'Công ty TNHH Tư vấn và Xây dựng Thái Hưng',
+  tvgsPerson1: '',
+  tvgsRole1: 'Giám đốc - Giám sát trưởng',
+  tvgsPerson2: '',
+  tvgsRole2: 'Giám sát viên',
+  tvgsPerson3: '',
+  tvgsRole3: 'Giám sát viên',
+  contractorSigner1: '',
+  contractorRole1: 'Giám đốc',
+  contractorSigner2: '',
+  contractorRole2: 'Cán bộ kỹ thuật',
+  designUnit: '',
+  designPerson1: '',
+  designRole1: 'Giám đốc',
+  hatList: [
+    { unitName: 'Hạt Quản lý đê điều khu vực ...', leaderName: '', inspectorName: '' },
+  ],
+};
+
+function cleanStr(v: unknown): string {
+  return String(v ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function toNum(v: unknown): number {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  let s = String(v ?? '').trim();
+  if (!s) return 0;
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) {
+    s = s.replace(/\./g, '').replace(',', '.');
+  } else {
+    s = s.replace(/,/g, '.').replace(/\s+/g, '');
+  }
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function parseKlFallbackSheet(buffer: ArrayBuffer): { title: string; subSections: KlSubSection[] } {
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const preferred =
+    wb.SheetNames.find((n) => /cap\s*khoi\s*luong|tong\s*hop|xay\s*lap|tien\s*luong/i.test(n)) ||
+    wb.SheetNames[0];
+  const ws = wb.Sheets[preferred];
+  if (!ws) return { title: '', subSections: [] };
+
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
+  let title = '';
+  for (let i = 0; i < Math.min(8, rows.length); i++) {
+    const line = (rows[i] || []).map((c) => cleanStr(c)).filter(Boolean).join(' ');
+    if (/hạng mục|đoạn từ|công trình|điếm|đê\s+(tả|hữu)/i.test(line) && line.length > title.length) {
+      title = line.replace(/^hạng mục\s*:\s*/i, '').trim();
+    }
+  }
+
+  let hdrIdx = -1;
+  let cStt = 0;
+  let cName = 1;
+  let cUnit = 2;
+  let cVol = 3;
+  for (let i = 0; i < Math.min(20, rows.length); i++) {
+    const row = (rows[i] || []).map((c) => cleanStr(c).toLowerCase());
+    const idxName = row.findIndex((c) => /hạng mục|mô tả|tên công việc|nội dung/.test(c));
+    const idxUnit = row.findIndex((c) => /đơn vị|đvt/.test(c));
+    const idxVol = row.findIndex((c) => /khối lượng|kl/.test(c));
+    if (idxName >= 0 && (idxUnit >= 0 || idxVol >= 0)) {
+      hdrIdx = i;
+      cStt = Math.max(0, row.findIndex((c) => /^stt$/.test(c)));
+      cName = idxName;
+      if (idxUnit >= 0) cUnit = idxUnit;
+      if (idxVol >= 0) cVol = idxVol;
+      break;
+    }
+  }
+  if (hdrIdx < 0) return { title, subSections: [] };
+
+  const subSections: KlSubSection[] = [];
+  let currentSub: KlSubSection = { title: '', items: [] };
+
+  for (let i = hdrIdx + 1; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const stt = cleanStr(r[cStt]);
+    const name = cleanStr(r[cName]);
+    const unit = cleanStr(r[cUnit]);
+    const vol = toNum(r[cVol]);
+    if (!name) continue;
+    if (/^=/.test(name)) continue;
+
+    // Tiêu đề nhóm lớn (A, B, I, II) không có đơn vị
+    if (!unit && vol === 0 && (/^[A-Z]$/i.test(stt) || /^[IVX]+$/i.test(stt))) {
+      if (currentSub.items.length > 0) subSections.push(currentSub);
+      currentSub = { title: name.toUpperCase(), items: [] };
+      continue;
+    }
+    if (vol > 0 && unit) {
+      currentSub.items.push({
+        name,
+        unit,
+        contractVol: vol,
+        actualVol: vol,
+      });
+    }
+  }
+  if (currentSub.items.length > 0) subSections.push(currentSub);
+  return { title, subSections };
+}
+
+export function parseFilesToHangMuc(files: { name: string; buffer: ArrayBuffer }[]): KlHangMuc {
+  const dtItems: KlItemRow[] = [];
+  const klFallbackSubs: KlSubSection[] = [];
+  let bestTitle = '';
+
+  const cleanTitle = (raw: string, fallbackName: string): string => {
+    const t = raw.replace(/^hạng mục\s*:\s*/i, '').trim();
+    if (t && !/báo cáo kinh tế|duy tu bảo dưỡng đê điều/i.test(t)) return t;
+    return fallbackName.replace(/\.[^.]+$/, '').replace(/^(dtvc|dt|kl)\s*[\d.]*\s*/i, '').trim();
+  };
+
+  for (const f of files) {
+    const isKlFile = /(^|\b|\s|\.)kl\b/i.test(f.name) && !/^dt/i.test(f.name);
+    if (!isKlFile) {
+      const dt = parseDtWorkbook(f.buffer);
+      if (dt.works.length > 0) {
+        if (dt.projectName && !/duy tu bảo dưỡng đê điều/i.test(dt.projectName)) {
+          bestTitle = dt.projectName;
+        }
+        for (const w of dt.works) {
+          dtItems.push({
+            name: w.name,
+            unit: w.unit,
+            contractVol: w.volume,
+            actualVol: w.volume,
+          });
+        }
+        continue;
+      }
+    }
+    const klParsed = parseKlFallbackSheet(f.buffer);
+    if (klParsed.title && (!bestTitle || klParsed.title.length > bestTitle.length)) {
+      bestTitle = klParsed.title;
+    }
+    if (klParsed.subSections.length > 0) {
+      klFallbackSubs.push(...klParsed.subSections);
+    } else {
+      const dt = parseDtWorkbook(f.buffer);
+      for (const w of dt.works) {
+        dtItems.push({
+          name: w.name,
+          unit: w.unit,
+          contractVol: w.volume,
+          actualVol: w.volume,
+        });
+      }
+    }
+  }
+
+  const finalTitle = cleanTitle(bestTitle, files[0]?.name || 'Hạng mục mới');
+  const subSections: KlSubSection[] =
+    dtItems.length > 0
+      ? [{ title: 'PHẦN CHÍNH', items: dtItems }]
+      : klFallbackSubs.length > 0
+        ? klFallbackSubs
+        : [];
+
+  return {
+    id: `hm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    title: finalTitle.toUpperCase(),
+    sourceFiles: files.map((f) => f.name),
+    subSections,
+  };
+}
+
+export async function exportKlHoanThanhWorkbook(
+  hangMucs: KlHangMuc[],
+  meta: KlMetaInfo
+): Promise<Blob> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'ThủyLợi Desk';
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FF000000' } },
+    left: { style: 'thin', color: { argb: 'FF000000' } },
+    bottom: { style: 'thin', color: { argb: 'FF000000' } },
+    right: { style: 'thin', color: { argb: 'FF000000' } },
+  };
+  const fontBase: Partial<ExcelJS.Font> = { name: 'Times New Roman', size: 11 };
+  const fontBold: Partial<ExcelJS.Font> = { name: 'Times New Roman', size: 11, bold: true };
+  const fontItalic: Partial<ExcelJS.Font> = { name: 'Times New Roman', size: 11, italic: true };
+  const headerFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEEEEE' } };
+
+  const mergeCenter = (ws: ExcelJS.Worksheet, row: number, text: string, bold = false, size = 11, italic = false) => {
+    ws.mergeCells(row, 1, row, 6);
+    const cell = ws.getCell(row, 1);
+    cell.value = text;
+    cell.font = { name: 'Times New Roman', size, bold, italic };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  };
+
+  const mergeLeft = (ws: ExcelJS.Worksheet, row: number, text: string, bold = false, italic = false) => {
+    ws.mergeCells(row, 1, row, 6);
+    const cell = ws.getCell(row, 1);
+    cell.value = text;
+    cell.font = { name: 'Times New Roman', size: 11, bold, italic };
+    cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+  };
+
+  const addPersonPair = (ws: ExcelJS.Worksheet, row: number, name: string, role: string) => {
+    ws.mergeCells(row, 1, row, 2);
+    ws.mergeCells(row, 3, row, 6);
+    const c1 = ws.getCell(row, 1);
+    const c2 = ws.getCell(row, 3);
+    c1.value = ` - Ông: ${name || '……………………………'}`;
+    c2.value = `Chức vụ: ${role || '……………………………'}`;
+    c1.font = fontBase;
+    c2.font = fontBase;
+  };
+
+  const addSignatureBlock = (ws: ExcelJS.Worksheet, startRow: number, pairs: [string, string][]): number => {
+    let r = startRow;
+    for (const [left, right] of pairs) {
+      if (left) {
+        const cL = ws.getCell(r, 2);
+        cL.value = left;
+        cL.font = fontBold;
+        cL.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      }
+      if (right) {
+        ws.mergeCells(r, 3, r, 6);
+        const cR = ws.getCell(r, 3);
+        cR.value = right;
+        cR.font = fontBold;
+        cR.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      }
+      ws.getRow(r).height = 30;
+      r += 7;
+    }
+    return r;
+  };
+
+  // ==================== SHEET 1: KL công trình hoàn thành ====================
+  const ws1 = wb.addWorksheet('KL công trình hoàn thành', {
+    pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+  });
+  ws1.columns = [
+    { width: 9 },
+    { width: 48 },
+    { width: 11 },
+    { width: 14 },
+    { width: 14 },
+    { width: 14 },
+  ];
+
+  let r1 = 1;
+  mergeCenter(ws1, r1++, 'CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM', true, 12);
+  mergeCenter(ws1, r1++, 'Độc lập - Tự do - Hạnh phúc', true, 11);
+  r1++;
+  mergeCenter(ws1, r1++, 'BIÊN BẢN', true, 13);
+  mergeCenter(ws1, r1++, 'NGHIỆM THU KHỐI LƯỢNG XÂY LẮP HOÀN THÀNH', true, 13);
+  r1++;
+  mergeCenter(ws1, r1++, `Báo cáo kinh tế - kỹ thuật: ${meta.reportName}`, true, 11);
+  mergeCenter(ws1, r1++, `Gói thầu: ${meta.packageName}`, true, 11);
+  if (meta.contractorUnit) {
+    mergeCenter(ws1, r1++, `(Phần việc do ${meta.contractorUnit} thực hiện)`, false, 11, true);
+  }
+  r1++;
+  mergeLeft(ws1, r1++, `Hôm nay, ${meta.acceptanceDateText}, tại hiện trường công trình, thành phần tham gia nghiệm thu gồm:`);
+  mergeLeft(ws1, r1++, 'I. Thành phần tham gia nghiệm thu:', true);
+
+  let sttParty = 1;
+  mergeLeft(ws1, r1++, `${sttParty++}. Đại diện đơn vị tư vấn quản lý dự án: ${meta.qldaUnit}`, true);
+  addPersonPair(ws1, r1++, meta.qldaPerson1, meta.qldaRole1);
+  if (meta.qldaPerson2 || meta.qldaRole2) addPersonPair(ws1, r1++, meta.qldaPerson2, meta.qldaRole2);
+
+  mergeLeft(ws1, r1++, `${sttParty++}. Đại diện đơn vị giám sát thi công: ${meta.tvgsUnit}`, true);
+  addPersonPair(ws1, r1++, meta.tvgsPerson1, meta.tvgsRole1);
+  if (meta.tvgsPerson2 || meta.tvgsRole2) addPersonPair(ws1, r1++, meta.tvgsPerson2, meta.tvgsRole2);
+  if (meta.tvgsPerson3 || meta.tvgsRole3) addPersonPair(ws1, r1++, meta.tvgsPerson3, meta.tvgsRole3);
+
+  mergeLeft(ws1, r1++, `${sttParty++}. Đại diện đơn vị thi công: ${meta.contractorUnit}`, true);
+  addPersonPair(ws1, r1++, meta.contractorSigner1, meta.contractorRole1);
+  if (meta.contractorSigner2 || meta.contractorRole2) addPersonPair(ws1, r1++, meta.contractorSigner2, meta.contractorRole2);
+
+  for (const hat of meta.hatList) {
+    if (!hat.unitName.trim()) continue;
+    mergeLeft(ws1, r1++, `${sttParty++}. Đại diện ${hat.unitName}`, true);
+    addPersonPair(ws1, r1++, hat.leaderName, 'Hạt trưởng');
+    addPersonPair(ws1, r1++, hat.inspectorName, 'Kiểm soát viên đê điều');
+  }
+
+  mergeLeft(ws1, r1++, 'II. Nội dung:', true);
+  mergeLeft(ws1, r1++, '1. Các căn cứ:', true);
+  mergeLeft(ws1, r1++, '- Căn cứ Luật Xây dựng hiện hành và các văn bản hướng dẫn thi hành;');
+  if (meta.decisionRef) mergeLeft(ws1, r1++, `- ${meta.decisionRef};`);
+  if (meta.contractRef) mergeLeft(ws1, r1++, `- ${meta.contractRef};`);
+  mergeLeft(ws1, r1++, '- Căn cứ Hồ sơ thiết kế được phê duyệt, các biên bản nghiệm thu công việc xây dựng, nhật ký thi công và kết quả thi công thực tế tại hiện trường.');
+  r1++;
+  mergeLeft(ws1, r1++, '2. Khối lượng thi công hoàn thành được nghiệm thu:', true);
+
+  const writeVolumeTable = (ws: ExcelJS.Worksheet, startRow: number): number => {
+    let r = startRow;
+    ws.mergeCells(r, 1, r + 1, 1);
+    ws.mergeCells(r, 2, r + 1, 2);
+    ws.mergeCells(r, 3, r + 1, 3);
+    ws.mergeCells(r, 4, r, 6);
+
+    ws.getCell(r, 1).value = 'STT';
+    ws.getCell(r, 2).value = 'Mô tả công việc';
+    ws.getCell(r, 3).value = 'Đơn vị tính';
+    ws.getCell(r, 4).value = 'Khối lượng';
+    ws.getCell(r + 1, 4).value = 'Hợp đồng đã ký';
+    ws.getCell(r + 1, 5).value = 'Thi công thực tế';
+    ws.getCell(r + 1, 6).value = 'Chấp nhận nghiệm thu';
+
+    for (let rr = r; rr <= r + 1; rr++) {
+      ws.getRow(rr).height = 24;
+      for (let cc = 1; cc <= 6; cc++) {
+        const cell = ws.getCell(rr, cc);
+        cell.font = fontBold;
+        cell.fill = headerFill;
+        cell.border = thinBorder;
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      }
+    }
+    r += 2;
+
+    hangMucs.forEach((hm, hmIdx) => {
+      const hmNo = hmIdx + 1;
+      ws.getCell(r, 1).value = hmNo;
+      ws.getCell(r, 2).value = `HẠNG MỤC: ${hm.title}`;
+      for (let cc = 1; cc <= 6; cc++) {
+        const cell = ws.getCell(r, cc);
+        cell.font = fontBold;
+        cell.border = thinBorder;
+        cell.alignment = { horizontal: cc === 1 ? 'center' : 'left', vertical: 'middle', wrapText: true };
+      }
+      r++;
+
+      hm.subSections.forEach((sub, subIdx) => {
+        const showSubHeader = hm.subSections.length > 1 || (sub.title && sub.title !== 'PHẦN CHÍNH');
+        if (showSubHeader) {
+          ws.getCell(r, 1).value = `${hmNo}.${subIdx + 1}`;
+          ws.getCell(r, 2).value = sub.title;
+          for (let cc = 1; cc <= 6; cc++) {
+            const cell = ws.getCell(r, cc);
+            cell.font = fontBold;
+            cell.border = thinBorder;
+            cell.alignment = { horizontal: cc === 1 ? 'center' : 'left', vertical: 'middle', wrapText: true };
+          }
+          r++;
+        }
+
+        sub.items.forEach((item, itIdx) => {
+          const sttStr = showSubHeader ? `${hmNo}.${subIdx + 1}.${itIdx + 1}` : `${hmNo}.${itIdx + 1}`;
+          ws.getCell(r, 1).value = sttStr;
+          ws.getCell(r, 2).value = item.name;
+          ws.getCell(r, 3).value = item.unit;
+          ws.getCell(r, 4).value = item.contractVol;
+          ws.getCell(r, 5).value =
+            item.actualVol === item.contractVol
+              ? { formula: `D${r}`, result: item.contractVol }
+              : item.actualVol;
+          ws.getCell(r, 6).value = { formula: `E${r}`, result: item.actualVol };
+
+          for (let cc = 1; cc <= 6; cc++) {
+            const cell = ws.getCell(r, cc);
+            cell.font = fontBase;
+            cell.border = thinBorder;
+            if (cc >= 4) {
+              cell.numFmt = '#,##0.000';
+              cell.alignment = { horizontal: 'right', vertical: 'middle' };
+            } else if (cc === 1 || cc === 3) {
+              cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+            } else {
+              cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+            }
+          }
+          r++;
+        });
+      });
+    });
+
+    return r;
+  };
+
+  r1 = writeVolumeTable(ws1, r1);
+  r1++;
+  mergeLeft(ws1, r1++, '3. Chất lượng thi công:', true);
+  mergeLeft(ws1, r1++, '- Đảm bảo chất lượng theo hồ sơ thiết kế được duyệt và yêu cầu kỹ thuật công trình;');
+  mergeLeft(ws1, r1++, '- Đảm bảo đúng quy trình, quy phạm hiện hành.');
+  mergeLeft(ws1, r1++, '4. Các ý kiến khác: Không có.', true);
+  mergeLeft(ws1, r1++, 'III. Kết luận:', true);
+  mergeLeft(ws1, r1++, '- Đồng ý nghiệm thu khối lượng xây lắp hoàn thành nêu trên.');
+  mergeLeft(ws1, r1++, '- Biên bản được các bên thống nhất thông qua và ký tên dưới đây./.');
+  r1++;
+
+  const hatPairs: [string, string][] = [];
+  const validHats = meta.hatList.filter((h) => h.unitName.trim());
+  for (let i = 0; i < validHats.length; i += 2) {
+    hatPairs.push([
+      validHats[i]?.unitName.toUpperCase() || '',
+      validHats[i + 1]?.unitName.toUpperCase() || '',
+    ]);
+  }
+  addSignatureBlock(ws1, r1, [
+    ['ĐẠI DIỆN TƯ VẤN QLDA', 'ĐƠN VỊ TƯ VẤN GIÁM SÁT'],
+    ['ĐẠI DIỆN ĐƠN VỊ THI CÔNG', hatPairs[0]?.[0] || ''],
+    ...(hatPairs[0]?.[1] ? ([[hatPairs[0][1], hatPairs[1]?.[0] || '']] as [string, string][]) : []),
+    ...hatPairs.slice(hatPairs[0]?.[1] ? 1 : 1),
+  ]);
+
+  // ==================== SHEET 2: Diễn toán  ====================
+  const ws2 = wb.addWorksheet('Diễn toán ', {
+    pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+  });
+  ws2.columns = [
+    { width: 9 },
+    { width: 48 },
+    { width: 11 },
+    { width: 14 },
+    { width: 14 },
+    { width: 14 },
+  ];
+  let r2 = 1;
+  mergeCenter(ws2, r2++, 'DIỄN TÍNH KHỐI LƯỢNG', true, 13);
+  r2++;
+  mergeCenter(ws2, r2++, `Báo cáo kinh tế - kỹ thuật: ${meta.reportName}`, true, 11);
+  mergeCenter(ws2, r2++, `Gói thầu: ${meta.packageName}`, true, 11);
+  if (meta.contractorUnit) {
+    mergeCenter(ws2, r2++, `(Phần việc do ${meta.contractorUnit} thực hiện)`, false, 11, true);
+  }
+  mergeLeft(ws2, r2++, '2. Khối lượng thi công hoàn thành được nghiệm thu:', true);
+  r2 = writeVolumeTable(ws2, r2);
+  r2 += 2;
+  addSignatureBlock(ws2, r2, hatPairs);
+
+  // ==================== SHEET 3: Công trình hoàn thành ====================
+  const ws3 = wb.addWorksheet('Công trình hoàn thành', {
+    pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+  });
+  ws3.columns = [
+    { width: 9 },
+    { width: 48 },
+    { width: 11 },
+    { width: 14 },
+    { width: 14 },
+    { width: 14 },
+  ];
+  let r3 = 1;
+  mergeCenter(ws3, r3++, 'CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM', true, 12);
+  mergeCenter(ws3, r3++, 'Độc lập - Tự do - Hạnh phúc', true, 11);
+  r3++;
+  mergeCenter(ws3, r3++, 'BIÊN BẢN', true, 13);
+  mergeCenter(ws3, r3++, 'NGHIỆM THU CÔNG TRÌNH HOÀN THÀNH', true, 13);
+  r3++;
+  mergeCenter(ws3, r3++, `Báo cáo kinh tế - kỹ thuật: ${meta.reportName}`, true, 11);
+  mergeCenter(ws3, r3++, `Gói thầu: ${meta.packageName}`, true, 11);
+  if (meta.contractorUnit) {
+    mergeCenter(ws3, r3++, `(Phần việc do ${meta.contractorUnit} thực hiện)`, false, 11, true);
+  }
+  r3++;
+  mergeLeft(ws3, r3++, `Hôm nay, ${meta.acceptanceDateText}, tại hiện trường công trình, thành phần tham gia nghiệm thu gồm:`);
+  mergeLeft(ws3, r3++, 'I. Thành phần tham gia nghiệm thu:', true);
+
+  let stt3 = 1;
+  mergeLeft(ws3, r3++, `${stt3++}. Đại diện Chủ đầu tư: ${meta.investorUnit}`, true);
+  for (const line of meta.investorMembersText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)) {
+    const parts = line.split(/\s*-\s*/);
+    const name = parts[0]?.replace(/^ông\s*:\s*/i, '').trim() || '';
+    const role = parts[1]?.replace(/^chức vụ\s*:\s*/i, '').trim() || '';
+    addPersonPair(ws3, r3++, name, role);
+  }
+
+  mergeLeft(ws3, r3++, `${stt3++}. Đại diện đơn vị tư vấn quản lý dự án: ${meta.qldaUnit}`, true);
+  addPersonPair(ws3, r3++, meta.qldaPerson1, meta.qldaRole1);
+  if (meta.qldaPerson2 || meta.qldaRole2) addPersonPair(ws3, r3++, meta.qldaPerson2, meta.qldaRole2);
+
+  mergeLeft(ws3, r3++, `${stt3++}. Đại diện đơn vị giám sát thi công: ${meta.tvgsUnit}`, true);
+  addPersonPair(ws3, r3++, meta.tvgsPerson1, meta.tvgsRole1);
+  if (meta.tvgsPerson2 || meta.tvgsRole2) addPersonPair(ws3, r3++, meta.tvgsPerson2, meta.tvgsRole2);
+  if (meta.tvgsPerson3 || meta.tvgsRole3) addPersonPair(ws3, r3++, meta.tvgsPerson3, meta.tvgsRole3);
+
+  mergeLeft(ws3, r3++, `${stt3++}. Đại diện đơn vị thi công: ${meta.contractorUnit}`, true);
+  addPersonPair(ws3, r3++, meta.contractorSigner1, meta.contractorRole1);
+  if (meta.contractorSigner2 || meta.contractorRole2) addPersonPair(ws3, r3++, meta.contractorSigner2, meta.contractorRole2);
+
+  if (meta.designUnit || meta.designPerson1) {
+    mergeLeft(ws3, r3++, `${stt3++}. Đại diện đơn vị tư vấn thiết kế: ${meta.designUnit || '……………………………'}`, true);
+    addPersonPair(ws3, r3++, meta.designPerson1, meta.designRole1);
+  }
+
+  for (const hat of validHats) {
+    mergeLeft(ws3, r3++, `${stt3++}. Đại diện ${hat.unitName}`, true);
+    addPersonPair(ws3, r3++, hat.leaderName, 'Hạt trưởng');
+    addPersonPair(ws3, r3++, hat.inspectorName, 'Kiểm soát viên đê điều');
+  }
+
+  mergeLeft(ws3, r3++, 'II. Nội dung:', true);
+  mergeLeft(ws3, r3++, '1. Các căn cứ:', true);
+  mergeLeft(ws3, r3++, '- Căn cứ Luật Xây dựng hiện hành và các văn bản hướng dẫn thi hành;');
+  if (meta.decisionRef) mergeLeft(ws3, r3++, `- ${meta.decisionRef};`);
+  if (meta.contractRef) mergeLeft(ws3, r3++, `- ${meta.contractRef};`);
+  mergeLeft(ws3, r3++, '- Căn cứ quá trình thi công xây dựng, nhật ký thi công công trình, các biên bản nghiệm thu và hồ sơ hoàn công đã được hội đồng kiểm tra.');
+  mergeLeft(ws3, r3++, '2. Về tiến độ công trình:', true);
+  mergeLeft(ws3, r3++, `Ngày khởi công: ${meta.startDateText}.   Ngày hoàn thành: ${meta.endDateText}.`);
+  mergeLeft(ws3, r3++, '3. Chất lượng công trình: Đảm bảo chất lượng công trình và yêu cầu thiết kế thi công phê duyệt, đủ điều kiện nghiệm thu hoàn thành công trình.', false);
+  mergeLeft(ws3, r3++, '4. Các ý kiến khác: Không.');
+  mergeLeft(ws3, r3++, '5. Khối lượng công trình hoàn thành: Hội đồng thống nhất khối lượng như Biên bản nghiệm thu khối lượng xây lắp hoàn thành.', false);
+  mergeLeft(ws3, r3++, 'III. Kết luận:', true);
+  mergeLeft(ws3, r3++, '- Chấp nhận nghiệm thu hoàn thành công trình theo nội dung trên.');
+  mergeLeft(ws3, r3++, '- Yêu cầu đơn vị thi công thực hiện bảo hành công trình theo quy định.');
+  r3++;
+
+  addSignatureBlock(ws3, r3, [
+    ['', 'ĐẠI DIỆN CHỦ ĐẦU TƯ'],
+    ['ĐẠI DIỆN TƯ VẤN QLDA', 'ĐƠN VỊ TƯ VẤN GIÁM SÁT'],
+    ['ĐẠI DIỆN ĐƠN VỊ THI CÔNG', 'ĐƠN VỊ TƯ VẤN THIẾT KẾ'],
+    ...hatPairs,
+  ]);
+
+  // Unused fontItalic suppression
+  void fontItalic;
+
+  const buffer = await wb.xlsx.writeBuffer();
+  return new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+}

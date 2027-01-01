@@ -38,7 +38,15 @@ import {
   type WordExportMeta,
 } from '../../lib/wordExportEngine';
 
-type DesignerToolId = 'hub' | 'danh_muc_dt' | 'nhat_ky_thi_cong' | 'tron_bien_ban_word';
+import {
+  DEFAULT_KL_META,
+  exportKlHoanThanhWorkbook,
+  parseFilesToHangMuc,
+  type KlHangMuc,
+  type KlMetaInfo,
+} from '../../lib/klHoanThanhEngine';
+
+type DesignerToolId = 'hub' | 'danh_muc_dt' | 'nhat_ky_thi_cong' | 'tron_bien_ban_word' | 'kl_hoan_thanh';
 
 interface Props {
   notify: (msg: string, type?: 'success' | 'warning' | 'info') => void;
@@ -77,6 +85,14 @@ const TOOL_CARDS: ToolCardSpec[] = [
     badge: 'Đang hoạt động',
     ready: true,
     icon: 'word',
+  },
+  {
+    id: 'kl_hoan_thanh',
+    title: 'Tổng hợp KL Hoàn thành & Diễn toán cả năm',
+    subtitle: 'Gom nhiều bộ file KL / DT của từng hạng mục + Thông tin gói thầu & các Hạt QLĐĐ → xuất Excel 3 sheet chuẩn mẫu.',
+    badge: 'Mới • 3 sheet',
+    ready: true,
+    icon: 'spreadsheet',
   },
 ];
 
@@ -180,6 +196,97 @@ export function BienBanDesignerView({ notify }: Props) {
       return DEFAULT_WORD_META;
     }
   });
+
+  // State cho Ô 4: Tổng hợp KL Hoàn thành & Diễn toán cả năm
+  const [klHangMucs, setKlHangMucs] = useState<KlHangMuc[]>([]);
+  const [klBusy, setKlBusy] = useState(false);
+  const [klMeta, setKlMeta] = useState<KlMetaInfo>(() => {
+    try {
+      const saved = localStorage.getItem('tl_kl_hoan_thanh_meta_v1');
+      return saved ? { ...DEFAULT_KL_META, ...JSON.parse(saved) } : DEFAULT_KL_META;
+    } catch {
+      return DEFAULT_KL_META;
+    }
+  });
+
+  const updateKlMeta = <K extends keyof KlMetaInfo>(field: K, value: KlMetaInfo[K]) => {
+    setKlMeta((prev) => {
+      const next = { ...prev, [field]: value };
+      try {
+        localStorage.setItem('tl_kl_hoan_thanh_meta_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleUploadHangMucBundle = async (files: FileList | null, targetIndex?: number) => {
+    if (!files || files.length === 0) return;
+    try {
+      const loaded = await Promise.all(
+        Array.from(files).map(async (f) => ({ name: f.name, buffer: await f.arrayBuffer() }))
+      );
+      const parsed = parseFilesToHangMuc(loaded);
+      const itemCount = parsed.subSections.reduce((s, sub) => s + sub.items.length, 0);
+      if (itemCount === 0) {
+        notify('Không đọc được đầu việc có khối lượng > 0 từ bộ file vừa chọn.', 'warning');
+        return;
+      }
+      setKlHangMucs((prev) => {
+        if (targetIndex !== undefined && prev[targetIndex]) {
+          const next = [...prev];
+          next[targetIndex] = parsed;
+          return next;
+        }
+        return [...prev, parsed];
+      });
+      notify(`Đã nạp Hạng mục "${parsed.title}" (${itemCount} đầu việc).`, 'success');
+    } catch (err) {
+      notify(`Lỗi đọc file KL/DT: ${err instanceof Error ? err.message : String(err)}`, 'warning');
+    }
+  };
+
+  const handleQuickMultiHangMuc = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    try {
+      const added: KlHangMuc[] = [];
+      for (const f of Array.from(files)) {
+        const parsed = parseFilesToHangMuc([{ name: f.name, buffer: await f.arrayBuffer() }]);
+        const itemCount = parsed.subSections.reduce((s, sub) => s + sub.items.length, 0);
+        if (itemCount > 0) added.push(parsed);
+      }
+      if (added.length === 0) {
+        notify('Không đọc được đầu việc có khối lượng > 0 từ các file đã chọn.', 'warning');
+        return;
+      }
+      setKlHangMucs((prev) => [...prev, ...added]);
+      notify(`Đã tự tách & nạp ${added.length} Hạng mục mới.`, 'success');
+    } catch (err) {
+      notify(`Lỗi đọc hàng loạt file: ${err instanceof Error ? err.message : String(err)}`, 'warning');
+    }
+  };
+
+  const handleExportKlExcel = async () => {
+    if (klHangMucs.length === 0) {
+      notify('Hãy nạp ít nhất 1 Hạng mục (file KL hoặc DT) trước khi xuất.', 'warning');
+      return;
+    }
+    setKlBusy(true);
+    try {
+      const blob = await exportKlHoanThanhWorkbook(klHangMucs, klMeta);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const safeName = (klMeta.reportName || 'KL_hoan_thanh').replace(/[\\/:*?"<>|]/g, '_').slice(0, 50);
+      a.download = `KL hoan thanh - ${safeName}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+      notify('Đã xuất file Excel 3 sheet (KL hoàn thành + Diễn toán + Công trình hoàn thành)!', 'success');
+    } catch (err) {
+      notify(`Lỗi xuất Excel KL hoàn thành: ${err instanceof Error ? err.message : String(err)}`, 'warning');
+    } finally {
+      setKlBusy(false);
+    }
+  };
 
   const updateWordMeta = (field: keyof WordExportMeta, value: string) => {
     setWordMeta((prev) => {
@@ -674,6 +781,440 @@ export function BienBanDesignerView({ notify }: Props) {
               </div>
             </button>
           ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (activeTool === 'kl_hoan_thanh') {
+    const totalItems = klHangMucs.reduce(
+      (sum, hm) => sum + hm.subSections.reduce((s, sub) => s + sub.items.length, 0),
+      0
+    );
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveTool('hub')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Danh sách loại biên bản
+            </button>
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Tổng hợp Khối lượng Hoàn thành & Diễn toán cả năm</h2>
+              <p className="text-xs text-slate-500">Nạp từng bộ file KL / DT theo Hạng mục → xuất file Excel 3 sheet chuẩn mẫu (KL công trình hoàn thành, Diễn toán, Công trình hoàn thành).</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={klBusy || klHangMucs.length === 0}
+            onClick={handleExportKlExcel}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+          >
+            <Download className="h-4 w-4" />
+            {klBusy ? 'Đang tạo Excel...' : `Xuất file KL Hoàn thành (${klHangMucs.length} HM)`}
+          </button>
+        </div>
+
+        {/* 1. Danh sách Hạng mục (từng bộ KL & DT) */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-bold text-slate-900">1. Danh sách Hạng mục (nạp từng bộ file KL / DT)</div>
+              <p className="text-xs text-slate-500">
+                Hiện có: <strong>{klHangMucs.length}</strong> Hạng mục • <strong>{totalItems}</strong> đầu việc. Mỗi Hạng mục có thể chọn cùng lúc bộ file <code>DT + DTVC + KL</code>.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer">
+                <Upload className="h-3.5 w-3.5" />
+                Nạp 1 bộ file (thêm 1 Hạng mục)
+                <input
+                  type="file"
+                  accept=".xlsx,.xlsm,.xls"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    handleUploadHangMucBundle(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <label className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-100 cursor-pointer">
+                <Plus className="h-3.5 w-3.5" />
+                Chọn nhiều file (tách mỗi file = 1 HM)
+                <input
+                  type="file"
+                  accept=".xlsx,.xlsm,.xls"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    handleQuickMultiHangMuc(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {klHangMucs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setKlHangMucs([])}
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                >
+                  Xóa hết HM
+                </button>
+              )}
+            </div>
+          </div>
+
+          {klHangMucs.length === 0 ? (
+            <div className="rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
+              Chưa có Hạng mục nào. Bấm <strong>"Nạp 1 bộ file (thêm 1 Hạng mục)"</strong> để chọn bộ file <code>DT / KL</code> của hạng mục đầu tiên, hoặc dùng <strong>"Chọn nhiều file"</strong> để nạp hàng loạt.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {klHangMucs.map((hm, idx) => {
+                const count = hm.subSections.reduce((s, sub) => s + sub.items.length, 0);
+                return (
+                  <div key={hm.id} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 flex flex-wrap items-center gap-3">
+                    <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-xs font-bold text-white">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-[260px] flex-1 space-y-1">
+                      <input
+                        type="text"
+                        value={hm.title}
+                        onChange={(e) =>
+                          setKlHangMucs((prev) => prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))
+                        }
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-emerald-500 focus:outline-none"
+                      />
+                      <div className="text-[11px] text-slate-500">
+                        {count} đầu việc • Nguồn: {hm.sourceFiles.join(', ')}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <label className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer">
+                        Đổi bộ file
+                        <input
+                          type="file"
+                          accept=".xlsx,.xlsm,.xls"
+                          multiple
+                          className="hidden"
+                          onChange={(e) => {
+                            handleUploadHangMucBundle(e.target.files, idx);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() =>
+                          setKlHangMucs((prev) => {
+                            const next = [...prev];
+                            [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                            return next;
+                          })
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-600 disabled:opacity-30 cursor-pointer"
+                        title="Lên"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === klHangMucs.length - 1}
+                        onClick={() =>
+                          setKlHangMucs((prev) => {
+                            const next = [...prev];
+                            [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                            return next;
+                          })
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-600 disabled:opacity-30 cursor-pointer"
+                        title="Xuống"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setKlHangMucs((prev) => prev.filter((_, i) => i !== idx))}
+                        className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-xs font-bold text-rose-600 hover:bg-rose-100 cursor-pointer"
+                        title="Xóa hạng mục"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* 2. Thông tin Gói thầu & Căn cứ pháp lý */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+          <div className="text-sm font-bold text-slate-900">2. Thông tin Gói thầu & Căn cứ pháp lý (tự lưu trên máy)</div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Báo cáo kinh tế - kỹ thuật / Dự án</label>
+              <input
+                type="text"
+                value={klMeta.reportName}
+                onChange={(e) => updateKlMeta('reportName', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Tên Gói thầu</label>
+              <input
+                type="text"
+                value={klMeta.packageName}
+                onChange={(e) => updateKlMeta('packageName', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Đơn vị thực hiện (Phần việc do ... thực hiện)</label>
+              <input
+                type="text"
+                value={klMeta.contractorUnit}
+                onChange={(e) => updateKlMeta('contractorUnit', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngày lập biên bản nghiệm thu</label>
+              <input
+                type="text"
+                value={klMeta.acceptanceDateText}
+                onChange={(e) => updateKlMeta('acceptanceDateText', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Căn cứ Quyết định phê duyệt</label>
+              <input
+                type="text"
+                value={klMeta.decisionRef}
+                onChange={(e) => updateKlMeta('decisionRef', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Căn cứ Hợp đồng & Phụ lục điều chỉnh</label>
+              <input
+                type="text"
+                value={klMeta.contractRef}
+                onChange={(e) => updateKlMeta('contractRef', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngày khởi công</label>
+              <input
+                type="text"
+                value={klMeta.startDateText}
+                onChange={(e) => updateKlMeta('startDateText', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngày hoàn thành</label>
+              <input
+                type="text"
+                value={klMeta.endDateText}
+                onChange={(e) => updateKlMeta('endDateText', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* 3. Thành phần tham gia & Chữ ký */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          <div className="text-sm font-bold text-slate-900">3. Thành phần tham gia nghiệm thu & Các Hạt QLĐĐ (tự lưu trên máy)</div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Chủ đầu tư (dùng ở sheet Công trình hoàn thành)</label>
+              <input
+                type="text"
+                value={klMeta.investorUnit}
+                onChange={(e) => updateKlMeta('investorUnit', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Tư vấn Quản lý dự án (QLDA)</label>
+              <input
+                type="text"
+                value={klMeta.qldaUnit}
+                onChange={(e) => updateKlMeta('qldaUnit', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ Chủ đầu tư (mỗi người 1 dòng: Tên - Chức vụ)</label>
+              <textarea
+                rows={2}
+                value={klMeta.investorMembersText}
+                onChange={(e) => updateKlMeta('investorMembersText', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={klMeta.qldaPerson1}
+                onChange={(e) => updateKlMeta('qldaPerson1', e.target.value)}
+                placeholder="Cán bộ QLDA 1"
+                className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={klMeta.qldaPerson2}
+                onChange={(e) => updateKlMeta('qldaPerson2', e.target.value)}
+                placeholder="Cán bộ QLDA 2"
+                className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <input
+                type="text"
+                value={klMeta.tvgsUnit}
+                onChange={(e) => updateKlMeta('tvgsUnit', e.target.value)}
+                placeholder="Đơn vị Tư vấn giám sát"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="text"
+                value={klMeta.tvgsPerson1}
+                onChange={(e) => updateKlMeta('tvgsPerson1', e.target.value)}
+                placeholder="Giám sát trưởng"
+                className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={klMeta.tvgsPerson2}
+                onChange={(e) => updateKlMeta('tvgsPerson2', e.target.value)}
+                placeholder="Giám sát viên 1"
+                className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={klMeta.tvgsPerson3}
+                onChange={(e) => updateKlMeta('tvgsPerson3', e.target.value)}
+                placeholder="Giám sát viên 2"
+                className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={klMeta.contractorSigner1}
+                onChange={(e) => updateKlMeta('contractorSigner1', e.target.value)}
+                placeholder="Giám đốc ĐVTC"
+                className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={klMeta.contractorSigner2}
+                onChange={(e) => updateKlMeta('contractorSigner2', e.target.value)}
+                placeholder="Cán bộ kỹ thuật ĐVTC"
+                className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2 md:col-span-2">
+              <input
+                type="text"
+                value={klMeta.designUnit}
+                onChange={(e) => updateKlMeta('designUnit', e.target.value)}
+                placeholder="Đơn vị Tư vấn thiết kế (dùng ở sheet Công trình hoàn thành)"
+                className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={klMeta.designPerson1}
+                onChange={(e) => updateKlMeta('designPerson1', e.target.value)}
+                placeholder="Đại diện Tư vấn thiết kế"
+                className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-700">Danh sách các Hạt QLĐĐ khu vực tham gia ký ({klMeta.hatList.length})</span>
+              <button
+                type="button"
+                onClick={() =>
+                  updateKlMeta('hatList', [
+                    ...klMeta.hatList,
+                    { unitName: 'Hạt Quản lý đê điều khu vực ...', leaderName: '', inspectorName: '' },
+                  ])
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Thêm Hạt QLĐĐ
+              </button>
+            </div>
+            <div className="space-y-2">
+              {klMeta.hatList.map((hat, hIdx) => (
+                <div key={hIdx} className="grid grid-cols-1 gap-2 sm:grid-cols-12 items-center">
+                  <input
+                    type="text"
+                    value={hat.unitName}
+                    onChange={(e) =>
+                      updateKlMeta(
+                        'hatList',
+                        klMeta.hatList.map((h, i) => (i === hIdx ? { ...h, unitName: e.target.value } : h))
+                      )
+                    }
+                    placeholder="Tên Hạt (VD: Hạt Quản lý đê điều khu vực Vũ Thư)"
+                    className="sm:col-span-5 rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={hat.leaderName}
+                    onChange={(e) =>
+                      updateKlMeta(
+                        'hatList',
+                        klMeta.hatList.map((h, i) => (i === hIdx ? { ...h, leaderName: e.target.value } : h))
+                      )
+                    }
+                    placeholder="Họ tên Hạt trưởng"
+                    className="sm:col-span-3 rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={hat.inspectorName}
+                    onChange={(e) =>
+                      updateKlMeta(
+                        'hatList',
+                        klMeta.hatList.map((h, i) => (i === hIdx ? { ...h, inspectorName: e.target.value } : h))
+                      )
+                    }
+                    placeholder="Kiểm soát viên đê điều"
+                    className="sm:col-span-3 rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => updateKlMeta('hatList', klMeta.hatList.filter((_, i) => i !== hIdx))}
+                    className="sm:col-span-1 rounded-lg border border-rose-200 bg-rose-50 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-100 cursor-pointer"
+                    title="Xóa Hạt"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     );
