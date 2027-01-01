@@ -2,12 +2,22 @@ import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import { parseDtWorkbook } from './danhMucEngine';
 
+export interface KlBreakdownRow {
+  label: string;
+  d?: number;
+  r?: number;
+  c?: number;
+  f?: number;
+  sl?: number;
+}
+
 export interface KlItemRow {
   name: string;
   unit: string;
   contractVol: number;
   actualVol: number;
   note?: string;
+  breakdowns?: KlBreakdownRow[];
 }
 
 export interface KlSubSection {
@@ -318,8 +328,181 @@ function parseDtWithSections(buffer: ArrayBuffer): { title: string; subSections:
   return { title, subSections };
 }
 
+function parseFormulaFactors(expr: string, fallbackTotal: number): KlBreakdownRow[] {
+  const s = expr.replace(/^=/, '').trim();
+  if (!s || !/[\d]/.test(s)) {
+    return fallbackTotal ? [{ label: '  - Theo bảng khối lượng bản vẽ', d: fallbackTotal }] : [];
+  }
+  // Tách các số hạng cộng (không nằm trong ngoặc)
+  const terms: string[] = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of s) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth = Math.max(0, depth - 1);
+    if (ch === '+' && depth === 0) {
+      if (cur.trim()) terms.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) terms.push(cur.trim());
+
+  const out: KlBreakdownRow[] = [];
+  for (const term of terms) {
+    const parts = term.split('*').map((p) => p.trim()).filter(Boolean);
+    const nums: number[] = [];
+    for (const p of parts) {
+      const divM = p.match(/^([^/]+)\/(\d+(?:[.,]\d+)?)$/);
+      if (divM) {
+        const numPart = divM[1].replace(/[()]/g, '').trim();
+        const den = Number(divM[2].replace(',', '.'));
+        if (numPart.includes('+')) {
+          const sumVal = numPart.split('+').reduce((a, b) => a + (Number(b.trim().replace(',', '.')) || 0), 0);
+          if (den) nums.push(Number((sumVal / den).toFixed(4)));
+        } else {
+          const v = Number(numPart.replace(',', '.'));
+          if (Number.isFinite(v) && den) {
+            nums.push(v);
+            nums.push(Number((1 / den).toFixed(4)));
+          }
+        }
+      } else {
+        const v = Number(p.replace(/[()]/g, '').replace(',', '.'));
+        if (Number.isFinite(v) && v !== 0) nums.push(v);
+      }
+    }
+    if (nums.length > 0) {
+      out.push({
+        label: '  - Theo kích thước bản vẽ',
+        d: nums[0],
+        r: nums[1],
+        c: nums[2],
+        f: nums[3],
+        sl: nums[4],
+      });
+    }
+  }
+  if (out.length === 0 && fallbackTotal) {
+    out.push({ label: '  - Theo bảng khối lượng bản vẽ', d: fallbackTotal });
+  }
+  return out;
+}
+
+interface KlBreakdownEntry {
+  title: string;
+  total: number;
+  rows: KlBreakdownRow[];
+}
+
+function extractKlBreakdowns(buffer: ArrayBuffer): KlBreakdownEntry[] {
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const entries: KlBreakdownEntry[] = [];
+
+  // 1. Đọc phần TỔNG HỢP KHỐI LƯỢNG trong sheet KL BV (nếu có)
+  const klBvName = wb.SheetNames.find((n) => /kl\s*bv/i.test(n));
+  if (klBvName && wb.Sheets[klBvName]) {
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[klBvName], { header: 1, defval: '' });
+    const startIdx = rows.findIndex((r) => r.some((c) => /tổng hợp khối lượng/i.test(cleanStr(c))));
+    if (startIdx >= 0) {
+      let current: KlBreakdownEntry | null = null;
+      for (let i = startIdx + 1; i < rows.length; i++) {
+        const r = rows[i] || [];
+        const c1 = cleanStr(r[1]);
+        const c2 = cleanStr(r[2]);
+        const vol = toNum(r[6]);
+        const expr = cleanStr(r[8]);
+        if (!c2) continue;
+        if (/^\d+$/.test(c1)) {
+          if (current && current.rows.length > 0) entries.push(current);
+          current = { title: c2, total: vol, rows: [] };
+        } else if (c1 === '-' && current) {
+          if (vol === 0 && !expr) continue;
+          if (expr && expr.startsWith('=')) {
+            const parsed = parseFormulaFactors(expr, vol);
+            parsed.forEach((p, idx) => {
+              current!.rows.push({
+                ...p,
+                label: idx === 0 ? `  - ${c2}` : `  - ${c2} (tiếp)`,
+              });
+            });
+          } else {
+            current.rows.push({ label: `  - ${c2}`, d: vol });
+          }
+        }
+      }
+      if (current && current.rows.length > 0) entries.push(current);
+    }
+  }
+
+  // 2. Đọc các dòng công thức =... ngay dưới đầu việc ở sheet Cap khoi luong
+  const capName = wb.SheetNames.find((n) => /cap\s*khoi\s*luong/i.test(n));
+  if (capName && wb.Sheets[capName]) {
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[capName], { header: 1, defval: '' });
+    for (let i = 0; i < rows.length - 1; i++) {
+      const r = rows[i] || [];
+      const stt = cleanStr(r[0]);
+      const name = cleanStr(r[1]);
+      const vol = toNum(r[3]);
+      const nextR = rows[i + 1] || [];
+      const nextExpr = cleanStr(nextR[1]);
+      if ((/^\d+$/.test(stt) || stt === '*') && name && nextExpr.startsWith('=')) {
+        const parsed = parseFormulaFactors(nextExpr, vol);
+        if (parsed.length > 0) {
+          entries.push({ title: name, total: vol, rows: parsed });
+        }
+      }
+    }
+  }
+
+  return entries;
+}
+
+function normWorkMatch(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function attachKlBreakdowns(subSections: KlSubSection[], entries: KlBreakdownEntry[]) {
+  if (entries.length === 0) return;
+  for (const sub of subSections) {
+    for (const item of sub.items) {
+      if (item.breakdowns && item.breakdowns.length > 0) continue;
+      const factor = item.unit.toLowerCase().startsWith('100') ? 100 : item.unit.toLowerCase().startsWith('10') ? 10 : 1;
+      const targetVol = item.contractVol * factor;
+      const nItem = normWorkMatch(item.name);
+
+      let best: KlBreakdownEntry | null = null;
+      let bestScore = 0;
+      for (const e of entries) {
+        if (e.total <= 0) continue;
+        const diffRatio = Math.abs(e.total - targetVol) / Math.max(targetVol, 0.001);
+        if (diffRatio > 0.03) continue; // phải khớp khối lượng (sai số < 3%)
+        const nE = normWorkMatch(e.title);
+        const words = nE.split(' ').filter((w) => w.length >= 2);
+        const hit = words.filter((w) => nItem.includes(w)).length;
+        const score = hit / Math.max(words.length, 1);
+        if (score > bestScore && score >= 0.35) {
+          bestScore = score;
+          best = e;
+        }
+      }
+      if (best) {
+        item.breakdowns = best.rows;
+      }
+    }
+  }
+}
+
 export function parseFilesToHangMuc(files: { name: string; buffer: ArrayBuffer }[]): KlHangMuc {
   const mergedSubs: KlSubSection[] = [];
+  const allBreakdowns: KlBreakdownEntry[] = [];
   let bestTitle = '';
 
   const cleanTitle = (raw: string, fallbackName: string): string => {
@@ -343,6 +526,7 @@ export function parseFilesToHangMuc(files: { name: string; buffer: ArrayBuffer }
       }
       continue;
     }
+    allBreakdowns.push(...extractKlBreakdowns(f.buffer));
     const klParsed = parseKlFallbackSheet(f.buffer);
     if (klParsed.title && (!bestTitle || klParsed.title.length > bestTitle.length)) {
       bestTitle = klParsed.title;
@@ -351,6 +535,8 @@ export function parseFilesToHangMuc(files: { name: string; buffer: ArrayBuffer }
       mergedSubs.push(...klParsed.subSections);
     }
   }
+
+  attachKlBreakdowns(mergedSubs, allBreakdowns);
 
   const finalTitle = cleanTitle(bestTitle, files[0]?.name || 'Hạng mục mới');
   return {
@@ -406,7 +592,12 @@ export function parseFolderToHangMucs(
           : idx === 0
             ? dtVcs
             : [];
-        const bundle = [dtFile, ...matchingVc];
+        const matchingKl = tagMatch
+          ? klFiles.filter((k) => k.name.includes(tagMatch[1]))
+          : idx === 0
+            ? klFiles
+            : [];
+        const bundle = [dtFile, ...matchingVc, ...matchingKl];
         const hm = parseFilesToHangMuc(bundle.map((x) => ({ name: x.name, buffer: x.buffer })));
         if (hm.subSections.some((s) => s.items.length > 0)) {
           result.push(hm);
@@ -566,9 +757,10 @@ export async function exportKlHoanThanhWorkbook(
     hm.subSections.forEach((sub, subIdx) => {
       const showSubHeader = hm.subSections.length > 1 || (sub.title && sub.title !== 'PHẦN CHÍNH');
       if (showSubHeader) dtSimRow++;
-      sub.items.forEach((_, itIdx) => {
+      sub.items.forEach((item, itIdx) => {
         dienToanRowMap.set(`${hmIdx}-${subIdx}-${itIdx}`, dtSimRow);
-        dtSimRow += 2; // 1 dòng đầu việc + 1 dòng diễn giải D..H
+        const bdCount = item.breakdowns && item.breakdowns.length > 0 ? item.breakdowns.length : 1;
+        dtSimRow += 1 + bdCount; // 1 dòng đầu việc + N dòng diễn giải D..H
       });
     });
   });
@@ -776,13 +968,18 @@ export async function exportKlHoanThanhWorkbook(
       sub.items.forEach((item, itIdx) => {
         const s1Row = dienToanRowMap.get(`sheet1-${hmIdx}-${subIdx}-${itIdx}`);
         const factor = unitFactorOf(item.unit);
-        const subRow = r2 + 1;
+        const bdRows: KlBreakdownRow[] =
+          item.breakdowns && item.breakdowns.length > 0
+            ? item.breakdowns
+            : [{ label: '  - Diễn giải theo hồ sơ thiết kế / đo đạc thực tế', d: Number((item.actualVol * factor).toFixed(4)) }];
+        const subStart = r2 + 1;
+        const subEnd = r2 + bdRows.length;
 
         ws2.getCell(r2, 1).value = s1Row ? { formula: `'KL công trình hoàn thành'!A${s1Row}`, result: `${hmNo}.${itIdx + 1}` } : `${hmNo}.${itIdx + 1}`;
         ws2.getCell(r2, 2).value = s1Row ? { formula: `'KL công trình hoàn thành'!B${s1Row}`, result: item.name } : item.name;
         ws2.getCell(r2, 3).value = s1Row ? { formula: `'KL công trình hoàn thành'!C${s1Row}`, result: item.unit } : item.unit;
         ws2.getCell(r2, 9).value = {
-          formula: factor > 1 ? `ROUND(SUM(I${subRow}:I${subRow})/${factor},4)` : `ROUND(SUM(I${subRow}:I${subRow}),4)`,
+          formula: factor > 1 ? `ROUND(SUM(I${subStart}:I${subEnd})/${factor},4)` : `ROUND(SUM(I${subStart}:I${subEnd}),4)`,
           result: item.actualVol,
         };
         ws2.getCell(r2, 10).value = s1Row
@@ -804,22 +1001,29 @@ export async function exportKlHoanThanhWorkbook(
         }
         r2++;
 
-        // Dòng diễn tính chi tiết bên dưới để kỹ sư sửa Dài/Rộng/Cao/Số lượng (tự nhảy về Sheet 1)
-        ws2.getCell(r2, 2).value = '  - Diễn giải theo hồ sơ thiết kế / đo đạc thực tế';
-        ws2.getCell(r2, 4).value = Number((item.actualVol * factor).toFixed(4));
-        ws2.getCell(r2, 9).value = { formula: `PRODUCT(D${r2}:H${r2})`, result: Number((item.actualVol * factor).toFixed(4)) };
-        for (let cc = 1; cc <= 10; cc++) {
-          const cell = ws2.getCell(r2, cc);
-          cell.font = fontBase;
-          cell.border = thinBorder;
-          if (cc >= 4) {
-            cell.numFmt = '#,##0.0000';
-            cell.alignment = { horizontal: 'right', vertical: 'middle' };
-          } else {
-            cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+        // Các dòng diễn tính Dài / Rộng / Cao / Hệ số / Số lượng lấy từ file KL
+        for (const bd of bdRows) {
+          ws2.getCell(r2, 2).value = bd.label;
+          if (bd.d !== undefined) ws2.getCell(r2, 4).value = bd.d;
+          if (bd.r !== undefined) ws2.getCell(r2, 5).value = bd.r;
+          if (bd.c !== undefined) ws2.getCell(r2, 6).value = bd.c;
+          if (bd.f !== undefined) ws2.getCell(r2, 7).value = bd.f;
+          if (bd.sl !== undefined) ws2.getCell(r2, 8).value = bd.sl;
+          const prod = (bd.d ?? 1) * (bd.r ?? 1) * (bd.c ?? 1) * (bd.f ?? 1) * (bd.sl ?? 1);
+          ws2.getCell(r2, 9).value = { formula: `PRODUCT(D${r2}:H${r2})`, result: Number(prod.toFixed(4)) };
+          for (let cc = 1; cc <= 10; cc++) {
+            const cell = ws2.getCell(r2, cc);
+            cell.font = fontBase;
+            cell.border = thinBorder;
+            if (cc >= 4) {
+              cell.numFmt = '#,##0.0000';
+              cell.alignment = { horizontal: 'right', vertical: 'middle' };
+            } else {
+              cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+            }
           }
+          r2++;
         }
-        r2++;
       });
     });
   });
