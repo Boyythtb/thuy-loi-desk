@@ -111,6 +111,10 @@ function cleanStr(v: unknown): string {
   return String(v ?? '').replace(/\s+/g, ' ').trim();
 }
 
+function round4(n: number): number {
+  return Number.isFinite(n) ? Number(n.toFixed(4)) : 0;
+}
+
 function toNum(v: unknown): number {
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
   let s = String(v ?? '').trim();
@@ -365,17 +369,18 @@ function parseFormulaFactors(expr: string, fallbackTotal: number): KlBreakdownRo
         }
       } else {
         const v = Number(p.replace(/[()]/g, '').replace(',', '.'));
-        if (Number.isFinite(v) && v !== 0) nums.push(v);
+        if (Number.isFinite(v)) nums.push(round4(v));
       }
     }
     if (nums.length > 0) {
+      if (nums.some((n) => n === 0)) continue;
       out.push({
         label: '  - Theo kích thước bản vẽ',
-        d: nums[0],
-        r: nums[1],
-        c: nums[2],
-        f: nums[3],
-        sl: nums[4],
+        d: nums[0] !== undefined ? round4(nums[0]) : undefined,
+        r: nums[1] !== undefined ? round4(nums[1]) : undefined,
+        c: nums[2] !== undefined ? round4(nums[2]) : undefined,
+        f: nums[3] !== undefined ? round4(nums[3]) : undefined,
+        sl: nums[4] !== undefined ? round4(nums[4]) : undefined,
       });
     }
   }
@@ -423,7 +428,7 @@ function extractKlBreakdowns(buffer: ArrayBuffer): KlBreakdownEntry[] {
               });
             });
           } else {
-            current.rows.push({ label: `  - ${c2}`, d: vol });
+            current.rows.push({ label: `  - ${c2}`, d: round4(vol) });
           }
         }
       }
@@ -489,7 +494,13 @@ function attachKlBreakdowns(subSections: KlSubSection[], entries: KlBreakdownEnt
         }
       }
       if (best) {
-        item.breakdowns = best.rows;
+        const bdSum = best.rows.reduce(
+          (acc, bd) => acc + (bd.d ?? 1) * (bd.r ?? 1) * (bd.c ?? 1) * (bd.f ?? 1) * (bd.sl ?? 1),
+          0
+        );
+        if (Math.abs(bdSum - targetVol) / Math.max(targetVol, 0.001) <= 0.03) {
+          item.breakdowns = best.rows;
+        }
       }
     }
   }
@@ -759,7 +770,6 @@ export async function exportKlHoanThanhWorkbook(
     });
   });
 
-  const round4 = (n: number): number => (Number.isFinite(n) ? Number(n.toFixed(4)) : 0);
   const calcRowHeight = (text: string, colWidth: number, minH = 20): number =>
     Math.max(minH, Math.ceil(Math.max(1, text.length) / Math.max(20, colWidth - 4)) * 16 + 4);
 
