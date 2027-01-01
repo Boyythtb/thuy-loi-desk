@@ -110,6 +110,7 @@ export function BienBanDesignerView({ notify }: Props) {
   const [cadFileName, setCadFileName] = useState('');
   const [cadParsing, setCadParsing] = useState(false);
   const [cadInfo, setCadInfo] = useState<DrawingExtractedInfo | null>(null);
+  const [cadInputMode, setCadInputMode] = useState<'auto' | 'manual'>('auto');
   const [parsedDt, setParsedDt] = useState<ParsedDtSummary | null>(null);
 
   const [projectName, setProjectName] = useState('');
@@ -199,15 +200,17 @@ export function BienBanDesignerView({ notify }: Props) {
 
       const info = extractDrawingMetadata(texts, file.name);
       setCadInfo(info);
-      if (info.suggestedLocation) setLocationDefault(info.suggestedLocation);
-      if (info.suggestedSegments) setSegmentsText(info.suggestedSegments);
-      if (info.estimatedEarthHeightM !== null) setEarthHeightM(info.estimatedEarthHeightM);
+      if (cadInputMode === 'auto') {
+        if (info.suggestedLocation) setLocationDefault(info.suggestedLocation);
+        if (info.suggestedSegments) setSegmentsText(info.suggestedSegments);
+        if (info.estimatedEarthHeightM !== null) setEarthHeightM(info.estimatedEarthHeightM);
+      }
 
       if (info.stations.length > 0 || info.kmMarkers.length > 0 || info.estimatedEarthHeightM !== null) {
         notify(
           `Đã đọc bản vẽ ${file.name}: ${info.stations.length} cọc CN, ${info.kmMarkers.length} mốc Km${
             info.estimatedEarthHeightM ? `, H đắp ~${info.estimatedEarthHeightM}m` : ''
-          }.`,
+          }${cadInputMode === 'manual' ? ' (đang giữ số liệu bạn tự nhập)' : ''}.`,
           'success'
         );
       } else if (ext === 'pdf' && texts.length === 0) {
@@ -538,6 +541,42 @@ export function BienBanDesignerView({ notify }: Props) {
               onChange={(e) => setEndDate(e.target.value)}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
             />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5">
+          <span className="text-xs font-semibold text-slate-700">Nguồn lý trình & chiều cao đắp:</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setCadInputMode('auto');
+                if (cadInfo) {
+                  if (cadInfo.suggestedLocation) setLocationDefault(cadInfo.suggestedLocation);
+                  if (cadInfo.suggestedSegments) setSegmentsText(cadInfo.suggestedSegments);
+                  if (cadInfo.estimatedEarthHeightM !== null) setEarthHeightM(cadInfo.estimatedEarthHeightM);
+                  notify('Đã áp dụng lý trình & chiều cao đắp từ bản vẽ đã nạp.', 'success');
+                }
+              }}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                cadInputMode === 'auto'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:border-emerald-400'
+              }`}
+            >
+              Tự động lấy từ CAD / PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => setCadInputMode('manual')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                cadInputMode === 'manual'
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:border-slate-400'
+              }`}
+            >
+              Tôi tự điền thủ công
+            </button>
           </div>
         </div>
 
