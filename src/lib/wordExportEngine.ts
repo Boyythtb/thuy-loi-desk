@@ -101,6 +101,16 @@ export function parseDanhMucExcel(buffer: ArrayBuffer): {
     const cNgayKetThuc = hdr.findIndex((h) => /ngày kết thúc/i.test(h));
     const cNoiDung = findCol(hdr, /nội dung/i, hdr.length > 15 ? 18 : cDen + 1);
 
+function formatExcelDateCell(v: unknown): string {
+  if (typeof v === 'number' && v >= 20000 && v <= 80000) {
+    const dt = new Date(Math.round((v - 25569) * 86400000));
+    if (!Number.isNaN(dt.getTime())) {
+      return `${String(dt.getUTCDate()).padStart(2, '0')}/${String(dt.getUTCMonth() + 1).padStart(2, '0')}/${dt.getUTCFullYear()}`;
+    }
+  }
+  return cleanStr(v);
+}
+
     for (let i = 1; i < rows.length; i++) {
       const r = rows[i] || [];
       const ten = cleanStr(r[cTen]);
@@ -117,10 +127,10 @@ export function parseDanhMucExcel(buffer: ArrayBuffer): {
         namYC: toNumOrEmpty(r[cNamYC]),
         tu: cleanStr(r[cTu]) || '14h30',
         den: cleanStr(r[cDen]) || '15h30',
-        ngayBatDau: cNgayBatDau >= 0 ? cleanStr(r[cNgayBatDau]) : '',
+        ngayBatDau: cNgayBatDau >= 0 ? formatExcelDateCell(r[cNgayBatDau]) : '',
         soNgay: hdr.length > 15 ? toNumOrEmpty(r[12]) : '',
-        ngayKetThuc: cNgayKetThuc >= 0 ? cleanStr(r[cNgayKetThuc]) : '',
-        ngayLayMauDoChat: hdr.length > 15 ? cleanStr(r[14]) : '',
+        ngayKetThuc: cNgayKetThuc >= 0 ? formatExcelDateCell(r[cNgayKetThuc]) : '',
+        ngayLayMauDoChat: hdr.length > 15 ? formatExcelDateCell(r[14]) : '',
         viTriLayMauPS: hdr.length > 15 ? cleanStr(r[15]) : '',
         viTriLayMauPD: hdr.length > 15 ? cleanStr(r[16]) : '',
         loaiVatLieu: hdr.length > 15 ? cleanStr(r[17]) : '',

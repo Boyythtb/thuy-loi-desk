@@ -1737,8 +1737,25 @@ export function generateDanhMucAndNhatKy(
       continue;
     }
 
-    const sIdx = atRatio(tpl.rStart);
-    const eIdx = Math.max(sIdx, atRatio(tpl.rEnd));
+    let sIdx = atRatio(tpl.rStart);
+    let eIdx = Math.max(sIdx, atRatio(tpl.rEnd));
+    // Khóa các mốc ngày chuẩn theo thống kê thực tế từ 10 bộ mẫu (không bị trôi khi tổng số ngày dài/ngắn)
+    if (tpl.rStart === 0 && tpl.rEnd === 0) {
+      sIdx = 0;
+      eIdx = 0;
+    } else if (/máy.*thiết bị|kiểm tra.*(hiện trạng|địa hình)|cắm tim/i.test(tpl.ten) && tpl.rStart <= 0.05) {
+      sIdx = 0;
+      eIdx = Math.min(maxW, 1);
+    } else if (/lán trại|biển báo|an toàn giao thông/i.test(tpl.ten) && tpl.rStart <= 0.07) {
+      sIdx = Math.min(maxW, 1);
+      eIdx = Math.min(maxW, 2);
+    } else if (/trước khi đưa vào sử dụng/i.test(tpl.ten) && tpl.rStart <= 0.16) {
+      sIdx = Math.min(maxW, 2);
+      eIdx = Math.min(maxW, 4);
+    } else if (tpl.rEnd === 1) {
+      sIdx = Math.max(0, maxW - 1);
+      eIdx = maxW;
+    }
     const dtS = workDays[sIdx].dt;
     const dtE = workDays[eIdx].dt;
     const ycIdx = eIdx > sIdx ? Math.max(sIdx, eIdx - 1) : eIdx;
@@ -1987,25 +2004,64 @@ export async function exportDanhMucWorkbook(
     pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
 
+  const toExcelUtcDate = (s: string): Date | string => {
+    const dt = parseVnDateStr(s);
+    if (!dt) return s;
+    return new Date(Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate()));
+  };
+
   if (projectKind === 'cong') {
     const headers = ['STT', 'Tên công việc', 'Ngày NT', 'Tháng NT', 'Năm\nNT', 'Ngày YC', 'Tháng YC', 'Năm YC', 'Từ', 'Đến', 'Nội dung công việc', 'Ngày bắt đầu', 'Ngày kết thúc'];
     const widths = [6, 54, 9, 9, 8, 9, 9, 8, 8, 8, 54, 13, 13];
     ws1.columns = headers.map((h, i) => ({ header: h, width: widths[i] }));
-    listBienBan.forEach((r) => {
-      ws1.addRow([
-        r.stt, r.tenCongViec, r.ngayNT, r.thangNT, r.namNT,
-        r.ngayYC, r.thangYC, r.namYC, r.tu, r.den, r.noiDung, r.ngayBatDau, r.ngayKetThuc,
+    listBienBan.forEach((r, idx) => {
+      const rowNum = idx + 2;
+      const dStart = toExcelUtcDate(r.ngayBatDau);
+      const dEnd = toExcelUtcDate(r.ngayKetThuc);
+      const row = ws1.addRow([
+        r.stt,
+        r.tenCongViec,
+        dEnd instanceof Date ? { formula: `DAY(M${rowNum})`, result: Number(r.ngayNT) || undefined } : r.ngayNT,
+        dEnd instanceof Date ? { formula: `MONTH(M${rowNum})`, result: Number(r.thangNT) || undefined } : r.thangNT,
+        dEnd instanceof Date ? { formula: `YEAR(M${rowNum})`, result: Number(r.namNT) || undefined } : r.namNT,
+        dEnd instanceof Date ? { formula: `DAY(IF(M${rowNum}>L${rowNum},M${rowNum}-1,M${rowNum}))`, result: Number(r.ngayYC) || undefined } : r.ngayYC,
+        dEnd instanceof Date ? { formula: `MONTH(IF(M${rowNum}>L${rowNum},M${rowNum}-1,M${rowNum}))`, result: Number(r.thangYC) || undefined } : r.thangYC,
+        dEnd instanceof Date ? { formula: `YEAR(IF(M${rowNum}>L${rowNum},M${rowNum}-1,M${rowNum}))`, result: Number(r.namYC) || undefined } : r.namYC,
+        r.tu,
+        r.den,
+        r.noiDung,
+        dStart,
+        dEnd,
       ]);
+      if (dStart instanceof Date) row.getCell(12).numFmt = 'dd/mm/yyyy';
+      if (dEnd instanceof Date) row.getCell(13).numFmt = 'dd/mm/yyyy';
     });
   } else if (projectKind === 'diem' || projectKind === 'de_kfv' || projectKind === 'san_lap' || projectKind === 'ke') {
     const headers = ['STT', 'Tên công việc', 'Vị trí ( Lý trình )', 'Ngày NT', 'Tháng NT', 'Năm\nNT', 'Ngày YC', 'Tháng YC', 'Năm YC', 'Từ', 'Đến', 'Nội dung công việc', 'Ngày bắt đầu', 'Ngày kết thúc'];
     const widths = [6, 48, 28, 9, 9, 8, 9, 9, 8, 8, 8, 52, 13, 13];
     ws1.columns = headers.map((h, i) => ({ header: h, width: widths[i] }));
-    listBienBan.forEach((r) => {
-      ws1.addRow([
-        r.stt, r.tenCongViec, r.viTri, r.ngayNT, r.thangNT, r.namNT,
-        r.ngayYC, r.thangYC, r.namYC, r.tu, r.den, r.noiDung, r.ngayBatDau, r.ngayKetThuc,
+    listBienBan.forEach((r, idx) => {
+      const rowNum = idx + 2;
+      const dStart = toExcelUtcDate(r.ngayBatDau);
+      const dEnd = toExcelUtcDate(r.ngayKetThuc);
+      const row = ws1.addRow([
+        r.stt,
+        r.tenCongViec,
+        r.viTri,
+        dEnd instanceof Date ? { formula: `DAY(N${rowNum})`, result: Number(r.ngayNT) || undefined } : r.ngayNT,
+        dEnd instanceof Date ? { formula: `MONTH(N${rowNum})`, result: Number(r.thangNT) || undefined } : r.thangNT,
+        dEnd instanceof Date ? { formula: `YEAR(N${rowNum})`, result: Number(r.namNT) || undefined } : r.namNT,
+        dEnd instanceof Date ? { formula: `DAY(IF(N${rowNum}>M${rowNum},N${rowNum}-1,N${rowNum}))`, result: Number(r.ngayYC) || undefined } : r.ngayYC,
+        dEnd instanceof Date ? { formula: `MONTH(IF(N${rowNum}>M${rowNum},N${rowNum}-1,N${rowNum}))`, result: Number(r.thangYC) || undefined } : r.thangYC,
+        dEnd instanceof Date ? { formula: `YEAR(IF(N${rowNum}>M${rowNum},N${rowNum}-1,N${rowNum}))`, result: Number(r.namYC) || undefined } : r.namYC,
+        r.tu,
+        r.den,
+        r.noiDung,
+        dStart,
+        dEnd,
       ]);
+      if (dStart instanceof Date) row.getCell(13).numFmt = 'dd/mm/yyyy';
+      if (dEnd instanceof Date) row.getCell(14).numFmt = 'dd/mm/yyyy';
     });
   } else {
     const headers = [
@@ -2019,16 +2075,33 @@ export async function exportDanhMucWorkbook(
     ];
     const widths = [6, 50, 28, 9, 9, 8, 9, 9, 8, 8, 8, 13, 11, 13, 14, 16, 16, 16, 50];
     ws1.columns = headers.map((h, i) => ({ header: h, width: widths[i] }));
-    listBienBan.forEach((r) => {
-      ws1.addRow([
-        r.stt, r.tenCongViec, r.viTri,
-        r.ngayNT, r.thangNT, r.namNT,
-        r.ngayYC, r.thangYC, r.namYC,
-        r.tu, r.den,
-        r.ngayBatDau, r.soNgay, r.ngayKetThuc,
-        r.ngayLayMauDoChat, r.viTriLayMauPS, r.viTriLayMauPD,
-        r.loaiVatLieu, r.noiDung,
+    listBienBan.forEach((r, idx) => {
+      const rowNum = idx + 2;
+      const dStart = toExcelUtcDate(r.ngayBatDau);
+      const dEnd = toExcelUtcDate(r.ngayKetThuc);
+      const row = ws1.addRow([
+        r.stt,
+        r.tenCongViec,
+        r.viTri,
+        dEnd instanceof Date ? { formula: `DAY(N${rowNum})`, result: Number(r.ngayNT) || undefined } : r.ngayNT,
+        dEnd instanceof Date ? { formula: `MONTH(N${rowNum})`, result: Number(r.thangNT) || undefined } : r.thangNT,
+        dEnd instanceof Date ? { formula: `YEAR(N${rowNum})`, result: Number(r.namNT) || undefined } : r.namNT,
+        dEnd instanceof Date ? { formula: `DAY(IF(N${rowNum}>L${rowNum},N${rowNum}-1,N${rowNum}))`, result: Number(r.ngayYC) || undefined } : r.ngayYC,
+        dEnd instanceof Date ? { formula: `MONTH(IF(N${rowNum}>L${rowNum},N${rowNum}-1,N${rowNum}))`, result: Number(r.thangYC) || undefined } : r.thangYC,
+        dEnd instanceof Date ? { formula: `YEAR(IF(N${rowNum}>L${rowNum},N${rowNum}-1,N${rowNum}))`, result: Number(r.namYC) || undefined } : r.namYC,
+        r.tu,
+        r.den,
+        dStart,
+        dStart instanceof Date && dEnd instanceof Date ? { formula: `N${rowNum}-L${rowNum}+1`, result: Number(r.soNgay) || 1 } : r.soNgay,
+        dEnd,
+        r.ngayLayMauDoChat,
+        r.viTriLayMauPS,
+        r.viTriLayMauPD,
+        r.loaiVatLieu,
+        r.noiDung,
       ]);
+      if (dStart instanceof Date) row.getCell(12).numFmt = 'dd/mm/yyyy';
+      if (dEnd instanceof Date) row.getCell(14).numFmt = 'dd/mm/yyyy';
     });
   }
 
