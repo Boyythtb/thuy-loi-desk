@@ -122,9 +122,38 @@ export function BienBanDesignerView({ notify }: Props) {
 
   // Thông số đắp đất (cho Đê)
   const [earthHeightM, setEarthHeightM] = useState(2.7);
-  const [manualLayerCm, setManualLayerCm] = useState(15);
-  const [machineLayerCm, setMachineLayerCm] = useState(30);
+  const [manualLayerCm, setManualLayerCm] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem('tl_manual_layer_cm'));
+      return Number.isFinite(v) && v >= 10 && v <= 30 ? v : 15;
+    } catch {
+      return 15;
+    }
+  });
+  const [machineLayerCm, setMachineLayerCm] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem('tl_machine_layer_cm'));
+      return Number.isFinite(v) && v >= 15 && v <= 50 ? v : 30;
+    } catch {
+      return 30;
+    }
+  });
   const [segmentsText, setSegmentsText] = useState('CN1A-CN9, CN9-CN17, CN17-CN24, CN24-CN36, CN36-CN44');
+  // Thông số đúc cấu kiện, ép cọc & đắp mang cống (cho Cống / Đập)
+  const [precastBatches, setPrecastBatches] = useState(4);
+  const [pileDrivingDays, setPileDrivingDays] = useState(3);
+  const [culvertBackfillHeightM, setCulvertBackfillHeightM] = useState(3.0);
+
+  const updateManualLayerCm = (val: number) => {
+    const clean = Number.isFinite(val) && val >= 10 ? val : 15;
+    setManualLayerCm(clean);
+    try { localStorage.setItem('tl_manual_layer_cm', String(clean)); } catch { /* ignore */ }
+  };
+  const updateMachineLayerCm = (val: number) => {
+    const clean = Number.isFinite(val) && val >= 15 ? val : 30;
+    setMachineLayerCm(clean);
+    try { localStorage.setItem('tl_machine_layer_cm', String(clean)); } catch { /* ignore */ }
+  };
 
   // Kết quả xem trước
   const [previewTab, setPreviewTab] = useState<'bb' | 'nk' | 'lm' | 'vt'>('bb');
@@ -385,6 +414,9 @@ export function BienBanDesignerView({ notify }: Props) {
         manualLayerCm,
         machineLayerCm,
         segmentsText,
+        precastBatches,
+        pileDrivingDays,
+        culvertBackfillHeightM,
       });
       setListBienBan(res.listBienBan);
       setNhatKy(res.nhatKy);
@@ -1160,7 +1192,7 @@ export function BienBanDesignerView({ notify }: Props) {
                     min="10"
                     max="30"
                     value={manualLayerCm}
-                    onChange={(e) => setManualLayerCm(Number(e.target.value) || 15)}
+                    onChange={(e) => updateManualLayerCm(Number(e.target.value) || 15)}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
@@ -1171,7 +1203,7 @@ export function BienBanDesignerView({ notify }: Props) {
                     min="15"
                     max="50"
                     value={machineLayerCm}
-                    onChange={(e) => setMachineLayerCm(Number(e.target.value) || 30)}
+                    onChange={(e) => updateMachineLayerCm(Number(e.target.value) || 30)}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
@@ -1179,6 +1211,66 @@ export function BienBanDesignerView({ notify }: Props) {
             </>
           )}
         </div>
+
+        {projectKind === 'cong' && (
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 md:grid-cols-5">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Số đợt đúc cấu kiện / tấm mái</label>
+              <input
+                type="number"
+                min="1"
+                max="15"
+                value={precastBatches}
+                onChange={(e) => setPrecastBatches(Math.max(1, Number(e.target.value) || 1))}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Số đợt / ngày ép cọc đại trà</label>
+              <input
+                type="number"
+                min="1"
+                max="15"
+                value={pileDrivingDays}
+                onChange={(e) => setPileDrivingDays(Math.max(1, Number(e.target.value) || 1))}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Chiều cao đắp mang cống (m)</label>
+              <input
+                type="number"
+                step="0.2"
+                min="0.5"
+                value={culvertBackfillHeightM}
+                onChange={(e) => setCulvertBackfillHeightM(Math.max(0.5, Number(e.target.value) || 3))}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Đầm cóc mặc định (cm)</label>
+              <input
+                type="number"
+                min="10"
+                max="30"
+                value={manualLayerCm}
+                onChange={(e) => updateManualLayerCm(Number(e.target.value) || 15)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Đầm máy mặc định (cm)</label>
+              <input
+                type="number"
+                min="15"
+                max="50"
+                value={machineLayerCm}
+                onChange={(e) => updateMachineLayerCm(Number(e.target.value) || 30)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
 
         {(projectKind === 'de' || projectKind === 'de_kfv' || projectKind === 'san_lap') && (
           <div>

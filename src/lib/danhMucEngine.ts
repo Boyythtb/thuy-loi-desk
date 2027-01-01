@@ -98,6 +98,9 @@ export interface GenerateConfig {
   manualLayerCm: number; // Đầm cóc 15cm/lớp
   machineLayerCm: number; // Đầm máy 30cm/lớp
   segmentsText: string; // VD: "CN1A-CN9, CN9-CN17, CN17-CN24, CN24-CN36, CN36-CN44"
+  precastBatches?: number; // Số đợt đúc cấu kiện / tấm lát mái (Cống/Đập)
+  pileDrivingDays?: number; // Số đợt / ngày ép cọc đại trà (Cống/Đập)
+  culvertBackfillHeightM?: number; // Chiều cao đắp mang cống (m)
 }
 
 function toNumber(v: unknown): number {
@@ -370,21 +373,29 @@ export function generateDanhMucAndNhatKy(
     }
     const vlList = dt.materials.slice(0, 10).map((m) => m.name).join(', ') || 'Xi măng, cát, đá, gạch, thép';
     templates.push({
+      ten: 'Nghiệm thu đất đắp & thép xây dựng (fi6..fi18) trước khi đưa vào sử dụng',
+      viTri: 'Tại công trình',
+      rStart: 0.06,
+      rEnd: 0.09,
+      sampleText: 'Lấy mẫu đất đắp & thép xây dựng đầu vào',
+      sampleMode: 'start',
+      noiDung: 'Đất đắp và cốt thép đưa về công trình có đầy đủ chứng chỉ chất lượng, phù hợp thiết kế.',
+      execText: 'Vận chuyển, tập kết đất đắp và thép xây dựng về công trường.',
+    });
+    templates.push({
       ten: `Nghiệm thu vật liệu đầu vào (${vlList}) trước khi đưa vào sử dụng`,
       viTri: 'Tại công trình',
-      rStart: 0.08,
-      rEnd: 0.14,
-      sampleText: 'Lấy mẫu đất đắp & vật liệu xây dựng đầu vào',
-      sampleMode: 'start',
-      noiDung: 'Vật liệu đưa về công trình có đầy đủ chứng chỉ, phù hợp đồ án thiết kế thi công.',
-      execText: 'Vận chuyển, tập kết vật liệu xây dựng về công trường.',
+      rStart: 0.09,
+      rEnd: 0.12,
+      noiDung: 'Vật liệu xây dựng đưa về công trình có đầy đủ chứng chỉ, phù hợp đồ án thiết kế thi công.',
+      execText: 'Tập kết xi măng, cát, đá, gạch và vật tư hoàn thiện về công trường.',
     });
     if (hasWork(dt.works, /đào móng|đào đất/i)) {
       templates.push({
-        ten: 'Nghiệm thu móng điếm canh đê sau khi đào',
+        ten: 'Nghiệm thu hố móng điếm canh đê sau khi đào',
         viTri: locMain,
         rStart: 0.12,
-        rEnd: 0.18,
+        rEnd: 0.16,
         noiDung: 'Hố móng đào đúng cao độ, kích thước hình học theo thiết kế.',
         execText: 'Đào đất móng công trình.',
       });
@@ -393,81 +404,190 @@ export function generateDanhMucAndNhatKy(
       templates.push({
         ten: 'Nghiệm thu bê tông lót móng',
         viTri: locMain,
-        rStart: 0.18,
-        rEnd: 0.22,
+        rStart: 0.16,
+        rEnd: 0.19,
         sampleText: 'Lấy mẫu bê tông lót móng',
         noiDung: 'Bê tông lót móng đổ đúng mác, chiều dày và cao độ thiết kế.',
         execText: 'Đổ bê tông lót móng.',
       });
     }
-    if (hasWork(dt.works, /ván khuôn.*móng|cốt thép.*móng|bê tông móng/i)) {
+    if (hasWork(dt.works, /ván khuôn.*móng|cốt thép.*móng|bê tông móng|cổ móng/i)) {
       templates.push({
-        ten: 'Nghiệm thu ván khuôn + cốt thép móng & giằng móng',
+        ten: 'Nghiệm thu ván khuôn + cốt thép móng & cổ móng điếm',
         viTri: locMain,
-        rStart: 0.22,
-        rEnd: 0.3,
-        noiDung: 'Ván khuôn kín khít, cốt thép đúng chủng loại, đường kính và khoảng cách thiết kế.',
-        execText: 'Lắp dựng ván khuôn + gia công lắp dựng cốt thép móng, giằng móng.',
+        rStart: 0.19,
+        rEnd: 0.24,
+        noiDung: 'Ván khuôn kín khít, cốt thép móng & cổ móng đúng chủng loại, khoảng cách thiết kế.',
+        execText: 'Lắp dựng ván khuôn + gia công lắp dựng cốt thép móng, cổ móng.',
       });
       templates.push({
-        ten: 'Nghiệm thu bê tông móng & giằng móng',
+        ten: 'Nghiệm thu bê tông móng & cổ móng điếm',
         viTri: locMain,
-        rStart: 0.3,
-        rEnd: 0.36,
-        sampleText: 'Lấy mẫu bê tông móng & giằng móng',
-        noiDung: 'Đổ, đầm và bảo dưỡng bê tông móng, giằng móng đúng quy trình kỹ thuật.',
-        execText: 'Đổ bê tông móng, giằng móng.',
+        rStart: 0.24,
+        rEnd: 0.27,
+        sampleText: 'Lấy mẫu bê tông móng & cổ móng điếm',
+        noiDung: 'Đổ, đầm và bảo dưỡng bê tông móng, cổ móng đúng quy trình kỹ thuật.',
+        execText: 'Đổ bê tông móng, cổ móng điếm.',
+      });
+      templates.push({
+        ten: 'Nghiệm thu ván khuôn + cốt thép giằng móng điếm',
+        viTri: locMain,
+        rStart: 0.27,
+        rEnd: 0.31,
+        noiDung: 'Ván khuôn và cốt thép giằng móng đúng kích thước, cao độ thiết kế.',
+        execText: 'Lắp dựng ván khuôn + cốt thép giằng móng.',
+      });
+      templates.push({
+        ten: 'Nghiệm thu bê tông giằng móng điếm',
+        viTri: locMain,
+        rStart: 0.31,
+        rEnd: 0.34,
+        sampleText: 'Lấy mẫu bê tông giằng móng điếm',
+        noiDung: 'Bê tông giằng móng đạt cường độ, độ sụt và bảo dưỡng đúng quy định.',
+        execText: 'Đổ bê tông giằng móng điếm.',
       });
     }
     if (hasWork(dt.works, /xây móng|xây tường|xây gạch/i)) {
       templates.push({
-        ten: 'Nghiệm thu xây móng & xây tường gạch công trình',
+        ten: 'Nghiệm thu xây móng gạch điếm canh đê',
         viTri: locMain,
-        rStart: 0.38,
-        rEnd: 0.56,
-        sampleText: 'Lấy mẫu vữa xây móng & tường gạch',
-        noiDung: 'Khối xây thẳng, phẳng, mạch vữa no đều đúng mác thiết kế.',
-        execText: 'Xây móng, xây tường gạch công trình.',
+        rStart: 0.34,
+        rEnd: 0.39,
+        sampleText: 'Lấy mẫu vữa xây móng điếm',
+        noiDung: 'Khối xây móng thẳng, phẳng, mạch vữa no đều đúng mác thiết kế.',
+        execText: 'Xây móng gạch điếm canh đê.',
+      });
+    }
+    if (hasWork(dt.works, /cát|đắp đất.*nền|nền nhà/i)) {
+      templates.push({
+        ten: 'Nghiệm thu đắp cát/đất nền nhà điếm đạt độ chặt thiết kế',
+        viTri: locMain,
+        rStart: 0.39,
+        rEnd: 0.43,
+        sampleText: 'Lấy mẫu cát nền nhà điếm',
+        noiDung: 'Đắp cát/đất nền từng lớp, tưới nước đầm chặt đạt cao độ thiết kế.',
+        execText: 'Đắp cát/đất nền nhà điếm.',
       });
     }
     if (hasWork(dt.works, /cột|dầm|sàn mái|lăng tô/i)) {
       templates.push({
-        ten: 'Nghiệm thu ván khuôn + cốt thép cột, giằng tường, dầm sàn mái',
+        ten: 'Nghiệm thu ván khuôn + cốt thép cột nhà điếm',
         viTri: locMain,
-        rStart: 0.48,
-        rEnd: 0.62,
-        noiDung: 'Ván khuôn, cốt thép cột, giằng, dầm sàn mái đúng kích thước và thiết kế.',
-        execText: 'Lắp dựng ván khuôn + cốt thép cột, giằng tường, dầm sàn mái.',
+        rStart: 0.43,
+        rEnd: 0.48,
+        noiDung: 'Ván khuôn, cốt thép cột thẳng đứng, đúng tim trục và kích thước thiết kế.',
+        execText: 'Lắp dựng ván khuôn + cốt thép cột nhà điếm.',
       });
       templates.push({
-        ten: 'Nghiệm thu bê tông cột, giằng tường, dầm sàn mái',
+        ten: 'Nghiệm thu bê tông cột nhà điếm',
         viTri: locMain,
-        rStart: 0.62,
-        rEnd: 0.68,
-        sampleText: 'Lấy mẫu bê tông cột, giằng tường, dầm sàn mái',
-        noiDung: 'Bê tông cấu kiện thân và mái đạt cường độ, độ sụt và bảo dưỡng đúng quy định.',
-        execText: 'Đổ bê tông cột, giằng tường, dầm sàn mái.',
+        rStart: 0.48,
+        rEnd: 0.51,
+        sampleText: 'Lấy mẫu bê tông cột nhà điếm',
+        noiDung: 'Bê tông cột đầm chắc, không rỗ, đúng mác thiết kế.',
+        execText: 'Đổ bê tông cột nhà điếm.',
+      });
+      if (hasWork(dt.works, /xây tường|xây gạch/i)) {
+        templates.push({
+          ten: 'Nghiệm thu xây tường thân nhà điếm canh đê',
+          viTri: locMain,
+          rStart: 0.51,
+          rEnd: 0.57,
+          sampleText: 'Lấy mẫu vữa xây tường điếm',
+          noiDung: 'Tường xây thẳng hàng, đúng chiều dày, mạch vữa đầy đặn.',
+          execText: 'Xây tường thân nhà điếm.',
+        });
+      }
+      templates.push({
+        ten: 'Nghiệm thu ván khuôn + cốt thép giằng tường, dầm & sàn mái điếm',
+        viTri: locMain,
+        rStart: 0.57,
+        rEnd: 0.63,
+        noiDung: 'Ván khuôn, cốt thép giằng tường, dầm và sàn mái đúng kích thước thiết kế.',
+        execText: 'Lắp dựng ván khuôn + cốt thép giằng tường, dầm, sàn mái.',
+      });
+      templates.push({
+        ten: 'Nghiệm thu bê tông giằng tường, dầm & sàn mái điếm',
+        viTri: locMain,
+        rStart: 0.63,
+        rEnd: 0.67,
+        sampleText: 'Lấy mẫu bê tông dầm, sàn mái điếm canh đê',
+        noiDung: 'Bê tông dầm, sàn mái đạt cường độ, độ sụt và bảo dưỡng đúng quy định.',
+        execText: 'Đổ bê tông giằng tường, dầm, sàn mái điếm.',
+      });
+      templates.push({
+        ten: 'Nghiệm thu xây tường thu hồi, vỉ ruồi & đổ BT giằng thu hồi mái',
+        viTri: locMain,
+        rStart: 0.67,
+        rEnd: 0.72,
+        sampleText: 'Lấy mẫu bê tông giằng tường thu hồi mái nhà',
+        noiDung: 'Tường thu hồi và giằng mái thi công đúng độ dốc, kích thước thiết kế.',
+        execText: 'Xây tường thu hồi mái và đổ bê tông giằng thu hồi.',
       });
     }
     if (hasWork(dt.works, /trát|láng|lát|ốp/i)) {
       templates.push({
-        ten: 'Nghiệm thu trát tường trong/ngoài, láng nền và ốp lát hoàn thiện',
+        ten: 'Nghiệm thu trát tường trong nhà điếm',
         viTri: locMain,
-        rStart: 0.7,
-        rEnd: 0.84,
-        sampleText: 'Lấy mẫu vữa trát tường ngoài & trong điếm',
-        noiDung: 'Bề mặt trát, láng, ốp lát phẳng đẹp, đúng độ dốc và yêu cầu kỹ thuật.',
-        execText: 'Trát tường, láng nền và ốp lát hoàn thiện.',
+        rStart: 0.72,
+        rEnd: 0.76,
+        noiDung: 'Mặt trát tường trong phẳng mịn, không bong rộp, vuông góc cạnh.',
+        execText: 'Trát tường trong nhà điếm.',
+      });
+      templates.push({
+        ten: 'Nghiệm thu trát tường ngoài điếm canh đê',
+        viTri: locMain,
+        rStart: 0.76,
+        rEnd: 0.8,
+        sampleText: 'Lấy mẫu vữa trát tường ngoài điếm canh đê',
+        noiDung: 'Mặt trát tường ngoài phẳng đều, chống thấm tốt, đúng mác vữa.',
+        execText: 'Trát tường ngoài điếm canh đê.',
+      });
+      templates.push({
+        ten: 'Nghiệm thu đổ BT nền, láng nền & ốp lát gạch hoàn thiện',
+        viTri: locMain,
+        rStart: 0.8,
+        rEnd: 0.85,
+        sampleText: 'Lấy mẫu bê tông nền nhà điếm',
+        noiDung: 'Nền nhà láng phẳng, gạch ốp lát thẳng mạch, đúng độ dốc thoát nước.',
+        execText: 'Đổ bê tông nền, láng nền và ốp lát gạch hoàn thiện.',
       });
     }
     if (hasWork(dt.works, /mái tôn|xà gồ|chống sét|điện|nước|cửa|sơn/i)) {
       templates.push({
-        ten: 'Nghiệm thu lắp đặt mái tôn, cửa, hệ thống điện nước, chống sét & sơn hoàn thiện',
+        ten: 'Nghiệm thu lắp đặt xà gồ, lợp mái tôn & hệ thống chống sét',
         viTri: locMain,
-        rStart: 0.82,
+        rStart: 0.83,
+        rEnd: 0.88,
+        noiDung: 'Hệ xà gồ, mái tôn liên kết chắc chắn, kín dột; kim chống sét đạt điện trở nối đất.',
+        execText: 'Lắp đặt xà gồ, lợp mái tôn và thi công hệ thống chống sét.',
+      });
+      templates.push({
+        ten: 'Nghiệm thu lắp đặt hệ thống điện, cấp thoát nước & cửa đi, cửa sổ',
+        viTri: locMain,
+        rStart: 0.88,
+        rEnd: 0.92,
+        noiDung: 'Hệ thống điện nước vận hành an toàn; cửa đóng mở êm khít, đúng chủng loại.',
+        execText: 'Lắp đặt thiết bị điện nước và lắp dựng hệ thống cửa.',
+      });
+      templates.push({
+        ten: 'Nghiệm thu sơn bả hoàn thiện trong & ngoài nhà điếm',
+        viTri: locMain,
+        rStart: 0.92,
         rEnd: 0.95,
-        noiDung: 'Hệ thống mái, cửa, điện nước, chống sét và sơn hoàn thiện hoạt động ổn định, đạt mỹ quan.',
-        execText: 'Lắp đặt mái tôn, cửa, điện nước, chống sét và sơn hoàn thiện.',
+        noiDung: 'Bề mặt sơn bả đều màu, mịn đẹp, đúng màu sắc thiết kế.',
+        execText: 'Bả matit và sơn hoàn thiện trong, ngoài nhà điếm.',
+      });
+    }
+    if (hasWork(dt.works, /kè đá|đá hộc|bệ/i)) {
+      templates.push({
+        ten: 'Nghiệm thu xây mái đá kè phía sau điếm & bệ để vật tư',
+        viTri: locMain,
+        rStart: 0.93,
+        rEnd: 0.97,
+        sampleText: 'Lấy mẫu vữa xây mái đá kè & bê tông bệ để vật tư',
+        noiDung: 'Kè đá phía sau và bệ để vật tư xây/đổ đúng kích thước, chắc chắn.',
+        execText: 'Xây mái đá kè phía sau điếm và đổ bê tông bệ để vật tư.',
       });
     }
     templates.push({
@@ -528,31 +648,56 @@ export function generateDanhMucAndNhatKy(
       });
     }
 
+    const nBatches = Math.max(1, Math.min(15, Math.round(cfg.precastBatches ?? 4)));
+    const nPileDays = Math.max(1, Math.min(15, Math.round(cfg.pileDrivingDays ?? 3)));
+    const hMangCong = Math.max(0.5, cfg.culvertBackfillHeightM ?? 3.0);
+
     if (hasWork(dt.works, /bãi đúc|tấm lát|cấu kiện/i)) {
       templates.push({
         ten: 'Nghiệm thu đắp cát/đất và láng nền bãi đúc cấu kiện',
         viTri: 'Tại bãi đúc',
         rStart: 0.08,
-        rEnd: 0.12,
+        rEnd: 0.11,
         noiDung: 'Mặt bằng bãi đúc bằng phẳng, sạch sẽ, đảm bảo điều kiện đúc cấu kiện và cọc.',
         execText: 'Đắp cát lót và láng nền bãi đúc cấu kiện.',
       });
+      for (let b = 1; b <= nBatches; b++) {
+        const bSpan = 0.08 / nBatches;
+        const bStart = 0.11 + (b - 1) * bSpan;
+        templates.push({
+          ten: `Nghiệm thu ván khuôn, cốt thép & đổ bê tông cấu kiện / tấm lát mái (Đợt ${b}/${nBatches})`,
+          viTri: 'Tại bãi đúc',
+          rStart: bStart,
+          rEnd: bStart + bSpan * 0.9,
+          sampleText: `Lấy mẫu bê tông tấm lát mái / cấu kiện đúc sẵn (Đợt ${b})`,
+          noiDung: `Cấu kiện đúc sẵn đợt ${b} đảm bảo kích thước hình học, mác bê tông và bảo dưỡng theo thiết kế.`,
+          execText: `Lắp dựng ván khuôn, cốt thép và đổ bê tông cấu kiện đúc sẵn đợt ${b}/${nBatches}.`,
+        });
+      }
     }
 
     if (hasWork(dt.works, /cừ|larsen|lasen|đê quây|đập tạm/i)) {
       templates.push({
-        ten: 'Nghiệm thu đóng cọc cừ thép Larsen, gông cừ & đắp đê quây (đập tạm)',
-        viTri: 'Phía đồng & phía biển',
+        ten: 'Nghiệm thu đóng cọc cừ thép Larsen, gông cừ I160 & đắp đê quây phía biển',
+        viTri: 'Phía biển',
         rStart: 0.1,
+        rEnd: 0.14,
+        noiDung: 'Cọc cừ phía biển đóng đúng cao độ, gông cừ chắc chắn; đê quây đắp ổn định chống thấm.',
+        execText: 'Đóng cọc cừ thép Larsen, gông cừ I160 và đắp đê quây phía biển.',
+      });
+      templates.push({
+        ten: 'Nghiệm thu đóng cọc cừ thép Larsen, gông cừ I160 & đắp đê quây phía đồng',
+        viTri: 'Phía đồng',
+        rStart: 0.14,
         rEnd: 0.18,
-        noiDung: 'Cọc cừ đóng đúng cao độ, gông cừ chắc chắn; đê quây đắp đạt kích thước, ổn định chống thấm.',
-        execText: 'Đóng cọc cừ thép Larsen, gông cừ I160 và đắp đất đê quây (đập tạm).',
+        noiDung: 'Cọc cừ phía đồng đóng đúng cao độ, gông cừ chắc chắn; đê quây đắp ổn định chống thấm.',
+        execText: 'Đóng cọc cừ thép Larsen, gông cừ I160 và đắp đê quây phía đồng.',
       });
     }
 
     if (hasWork(dt.works, /phá dỡ|tháo dỡ/i)) {
       templates.push({
-        ten: 'Nghiệm thu phá dỡ kết cấu cống cũ, tường chắn, mặt đê & vận chuyển phế thải ra bãi đổ',
+        ten: 'Nghiệm thu bơm hút nước hố móng, phá dỡ kết cấu cũ & vận chuyển phế thải ra bãi đổ',
         viTri: locMain,
         rStart: 0.17,
         rEnd: 0.22,
@@ -565,46 +710,75 @@ export function generateDanhMucAndNhatKy(
       ten: 'Nghiệm thu đào đất hố móng công trình đến cao trình thiết kế',
       viTri: 'Hố móng cống',
       rStart: 0.21,
-      rEnd: 0.27,
+      rEnd: 0.26,
       noiDung: 'Hố móng đào đúng cao độ, kích thước, mái dốc và thoát nước hố móng đảm bảo kỹ thuật.',
       execText: 'Đào đất hố móng công trình và bơm tiêu nước hố móng.',
     });
 
     if (hasWork(dt.works, /ép cọc|cọc btct|cọc bê tông|cọc dẫn/i)) {
       templates.push({
-        ten: 'Nghiệm thu đúc cọc BTCT, làm sàn đạo & ép cọc thí nghiệm (nén tĩnh)',
-        viTri: 'Hố móng cống',
-        rStart: 0.26,
-        rEnd: 0.34,
-        sampleText: 'Lấy mẫu bê tông cọc thí nghiệm & cọc BTCT xử lý nền',
-        sampleMode: 'start',
-        noiDung: 'Cọc BTCT đạt cường độ; kết quả ép thử và nén tĩnh đạt tải trọng thiết kế.',
-        execText: 'Đúc cọc BTCT, làm sàn đạo và ép cọc thí nghiệm.',
+        ten: 'Nghiệm thu đúc cọc BTCT thí nghiệm & làm sàn đạo chuẩn bị ép cọc',
+        viTri: 'Bãi đúc & Hố móng',
+        rStart: 0.25,
+        rEnd: 0.29,
+        sampleText: 'Lấy mẫu bê tông cọc thí nghiệm xử lý nền',
+        noiDung: 'Cọc BTCT thí nghiệm đạt cường độ; sàn đạo chắc chắn đủ điều kiện ép cọc.',
+        execText: 'Đúc cọc BTCT thí nghiệm và làm sàn đạo ép cọc.',
       });
       templates.push({
-        ten: 'Nghiệm thu ép cọc BTCT đại trà & đập đầu cọc xử lý nền móng',
+        ten: 'Nghiệm thu ép cọc BTCT thí nghiệm & thử tải nén tĩnh',
         viTri: 'Hố móng cống',
-        rStart: 0.34,
-        rEnd: 0.42,
-        noiDung: 'Cọc đại trà ép đúng tim, đủ lực ép và độ sâu; đầu cọc xử lý đúng thiết kế.',
-        execText: 'Ép cọc BTCT đại trà, đập đầu cọc và đệm cát đầu cọc.',
+        rStart: 0.29,
+        rEnd: 0.33,
+        noiDung: 'Kết quả ép thử và nén tĩnh cọc thí nghiệm đạt tải trọng thiết kế.',
+        execText: 'Ép cọc thí nghiệm và theo dõi thử tải nén tĩnh cọc.',
+      });
+      for (let p = 1; p <= nPileDays; p++) {
+        const pSpan = 0.09 / nPileDays;
+        const pStart = 0.33 + (p - 1) * pSpan;
+        templates.push({
+          ten: `Nghiệm thu đúc & ép cọc BTCT đại trà xử lý nền (Đợt ${p}/${nPileDays})`,
+          viTri: 'Hố móng cống',
+          rStart: pStart,
+          rEnd: pStart + pSpan * 0.9,
+          sampleText: `Lấy mẫu bê tông cọc BTCT đại trà (Đợt ${p})`,
+          sampleMode: 'start',
+          noiDung: `Cọc đại trà đợt ${p} ép đúng tim, đủ lực ép và độ sâu thiết kế.`,
+          execText: `Ép cọc BTCT đại trà xử lý nền đợt ${p}/${nPileDays}.`,
+        });
+      }
+      templates.push({
+        ten: 'Nghiệm thu đập đầu cọc BTCT & đệm cát đầu cọc xử lý nền móng',
+        viTri: 'Hố móng cống',
+        rStart: 0.41,
+        rEnd: 0.43,
+        noiDung: 'Đầu cọc đập đúng cao trình thiết kế, thép chờ sạch sẽ, đệm cát đầm chặt.',
+        execText: 'Đập đầu cọc BTCT và đệm cát đầu cọc.',
       });
     } else if (hasWork(dt.works, /cọc tre/i) || hasMat(dt.materials, /cọc tre/i)) {
       templates.push({
-        ten: 'Nghiệm thu đóng cọc tre xử lý nền móng (thân cống, tường cánh, kênh nối tiếp) & đệm cát đầu cọc',
+        ten: 'Nghiệm thu đóng cọc tre xử lý nền móng (thân cống, tường cánh, kênh nối tiếp)',
         viTri: 'Móng công trình',
-        rStart: 0.28,
-        rEnd: 0.38,
-        noiDung: 'Cọc tre đóng đúng mật độ, chiều dài; đào bùn và đệm cát đầu cọc đạt yêu cầu thiết kế.',
-        execText: 'Đóng cọc tre xử lý nền móng và đệm cát đầu cọc.',
+        rStart: 0.27,
+        rEnd: 0.35,
+        noiDung: 'Cọc tre đóng đúng mật độ, chiều dài và vị trí thiết kế.',
+        execText: 'Đóng cọc tre xử lý nền móng.',
+      });
+      templates.push({
+        ten: 'Nghiệm thu đào bùn & đệm cát đầu cọc tre',
+        viTri: 'Móng công trình',
+        rStart: 0.35,
+        rEnd: 0.39,
+        noiDung: 'Đào bùn và đệm cát đầu cọc đạt cao độ, độ chặt yêu cầu thiết kế.',
+        execText: 'Đào bùn và đệm cát đầu cọc tre.',
       });
     }
 
     templates.push({
       ten: 'Nghiệm thu bê tông lót móng (thân cống chính & tường cánh thượng hạ lưu)',
       viTri: 'Móng công trình',
-      rStart: 0.4,
-      rEnd: 0.45,
+      rStart: 0.42,
+      rEnd: 0.46,
       sampleText: 'Lấy mẫu bê tông lót móng công trình',
       noiDung: 'Bê tông lót đổ đúng mác, chiều dày và cao độ thiết kế.',
       execText: 'Đổ bê tông lót móng thân cống chính và tường cánh.',
@@ -612,71 +786,109 @@ export function generateDanhMucAndNhatKy(
     templates.push({
       ten: 'Nghiệm thu cốp pha, cốt thép bản đáy móng (lắp đặt thép chờ & khớp nối PVC)',
       viTri: 'Thân cống & tường cánh',
-      rStart: 0.45,
+      rStart: 0.46,
       rEnd: 0.52,
       noiDung: 'Ván khuôn kín khít, cốt thép và khớp nối PVC lắp đặt đúng vị trí thiết kế.',
       execText: 'Lắp dựng cốp pha, gia công lắp đặt cốt thép bản đáy và khớp nối PVC.',
     });
     templates.push({
-      ten: 'Nghiệm thu bê tông bản đáy móng công trình',
+      ten: 'Nghiệm thu bê tông bản đáy móng chính công trình',
       viTri: 'Thân cống & tường cánh',
       rStart: 0.52,
-      rEnd: 0.57,
-      sampleText: 'Lấy mẫu bê tông bản đáy móng công trình',
+      rEnd: 0.56,
+      sampleText: 'Lấy mẫu bê tông bản đáy móng chính',
       noiDung: 'Đổ, đầm và bảo dưỡng bê tông bản đáy đạt mác thiết kế.',
-      execText: 'Đổ bê tông bản đáy móng.',
+      execText: 'Đổ bê tông bản đáy móng chính.',
     });
     templates.push({
-      ten: 'Nghiệm thu cốp pha, cốt thép tường thân, trụ pin, dầm cầu, đan cầu & tường cánh thượng hạ lưu',
-      viTri: 'Thân cống & cầu công tác',
-      rStart: 0.58,
-      rEnd: 0.68,
-      noiDung: 'Ván khuôn và cốt thép tường thân, trụ pin, dầm cầu, tường cánh đúng kích thước thiết kế.',
-      execText: 'Lắp dựng cốp pha, cốt thép tường thân, trụ pin, dầm cầu, tường cánh.',
+      ten: 'Nghiệm thu cốp pha, cốt thép tường thân, trụ pin & tường cánh thượng hạ lưu',
+      viTri: 'Thân cống & tường cánh',
+      rStart: 0.56,
+      rEnd: 0.63,
+      noiDung: 'Ván khuôn và cốt thép tường thân, trụ pin, tường cánh đúng kích thước thiết kế.',
+      execText: 'Lắp dựng cốp pha, cốt thép tường thân, trụ pin và tường cánh.',
     });
     templates.push({
-      ten: 'Nghiệm thu bê tông tường thân, trụ pin, dầm cầu, đan cầu & tường cánh thượng hạ lưu',
-      viTri: 'Thân cống & cầu công tác',
-      rStart: 0.68,
-      rEnd: 0.75,
-      sampleText: 'Lấy mẫu bê tông tường thân, trụ pin, dầm cầu, đan cầu & tường cánh',
-      noiDung: 'Bê tông các kết cấu thân cống, tường cánh và cầu công tác đảm bảo chất lượng thiết kế.',
-      execText: 'Đổ bê tông tường thân, trụ pin, dầm cầu, đan cầu.',
+      ten: 'Nghiệm thu bê tông tường thân, trụ pin & tường cánh thượng hạ lưu',
+      viTri: 'Thân cống & tường cánh',
+      rStart: 0.63,
+      rEnd: 0.67,
+      sampleText: 'Lấy mẫu bê tông tường thân, trụ pin & tường cánh',
+      noiDung: 'Bê tông tường thân, trụ pin và tường cánh đảm bảo chất lượng thiết kế.',
+      execText: 'Đổ bê tông tường thân, trụ pin và tường cánh.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu cốp pha, cốt thép trần cống, dầm cầu, đan cầu & cột thủy chí / hầm chứa phai',
+      viTri: 'Cầu công tác & dàn van',
+      rStart: 0.67,
+      rEnd: 0.72,
+      noiDung: 'Ván khuôn, cốt thép trần cống, dầm cầu, đan cầu đúng cao độ và kích thước thiết kế.',
+      execText: 'Lắp dựng cốp pha, cốt thép trần cống, dầm cầu, đan cầu, cột thủy chí.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu bê tông trần cống, dầm cầu, đan cầu & cột thủy chí / hầm chứa phai',
+      viTri: 'Cầu công tác & dàn van',
+      rStart: 0.72,
+      rEnd: 0.76,
+      sampleText: 'Lấy mẫu bê tông trần cống, dầm cầu, đan cầu & sàn công tác',
+      noiDung: 'Bê tông trần cống, cầu công tác và sàn dàn van đạt mác thiết kế.',
+      execText: 'Đổ bê tông trần cống, dầm cầu, đan cầu và sàn công tác.',
     });
 
     if (hasWork(dt.works, /cánh van|phai|vít me|máy đóng mở|pa lăng|lan can|cơ khí|dàn van/i)) {
       templates.push({
-        ten: 'Nghiệm thu sản xuất, lắp đặt & thử nghiệm cơ khí thủy công (cánh van, hèm phai, máy đóng mở, lan can cầu)',
-        viTri: 'Dàn van & cầu công tác',
+        ten: 'Nghiệm thu sản xuất & lắp đặt cánh van, hèm phai, phai dự phòng',
+        viTri: 'Dàn van cống',
         rStart: 0.75,
+        rEnd: 0.8,
+        noiDung: 'Cánh van, hèm phai chế tạo đúng kích thước, gioăng cao su kín nước đạt yêu cầu.',
+        execText: 'Sản xuất và lắp đặt cánh van, hèm phai, phai dự phòng.',
+      });
+      templates.push({
+        ten: 'Nghiệm thu lắp đặt máy đóng mở, lan can cầu & thử nghiệm vận hành cơ khí thủy công',
+        viTri: 'Dàn van & cầu công tác',
+        rStart: 0.8,
         rEnd: 0.84,
-        noiDung: 'Cánh van, hèm phai, máy đóng mở và lan can lắp đặt chính xác, kín nước, vận hành trơn tru.',
-        execText: 'Sản xuất, lắp đặt cánh van, hèm phai, máy đóng mở, lan can cầu và thử vận hành.',
+        noiDung: 'Máy đóng mở, lan can lắp đặt chắc chắn; thử vận hành đóng mở trơn tru, kín nước.',
+        execText: 'Lắp đặt máy đóng mở, lan can cầu và thử vận hành thiết bị.',
       });
     }
 
     if (hasWork(dt.works, /đắp đất/i)) {
-      templates.push({
-        ten: 'Nghiệm thu đắp đất mang cống, mang tường cánh đạt độ chặt thiết kế',
-        viTri: 'Mang cống hai bên',
-        rStart: 0.83,
-        rEnd: 0.9,
-        hasSample: true,
-        sampleText: 'Lấy mẫu kiểm tra độ chặt đất đắp mang cống, mang tường cánh',
-        noiDung: 'Đắp đất từng lớp, đầm nén đạt độ chặt thiết kế.',
-        execText: 'Đắp đất mang cống, mang tường cánh từng lớp.',
-      });
+      const nBackfillBatches = Math.max(2, Math.min(8, Math.ceil((hMangCong * 100) / Math.max(15, cfg.machineLayerCm * 2))));
+      for (let k = 1; k <= nBackfillBatches; k++) {
+        const kSpan = 0.08 / nBackfillBatches;
+        const kStart = 0.82 + (k - 1) * kSpan;
+        templates.push({
+          ten: `Nghiệm thu đắp đất mang cống, mang tường cánh đạt độ chặt thiết kế (Đợt ${k}/${nBackfillBatches})`,
+          viTri: 'Mang cống hai bên',
+          rStart: kStart,
+          rEnd: kStart + kSpan * 0.9,
+          hasSample: true,
+          sampleText: `Lấy mẫu kiểm tra độ chặt đất đắp mang cống (Đợt ${k}/${nBackfillBatches})`,
+          noiDung: `Đắp đất mang cống đợt ${k} từng lớp, đầm nén đạt độ chặt thiết kế.`,
+          execText: `Đắp đất mang cống, mang tường cánh đợt ${k}/${nBackfillBatches}.`,
+        });
+      }
     }
 
     if (hasWork(dt.works, /đá hộc|tấm lát|vải địa|kênh nối tiếp/i)) {
       templates.push({
-        ten: 'Nghiệm thu gia cố kênh nối tiếp thượng hạ lưu (vải địa kỹ thuật, đá dăm, đá hộc, lát tấm bê tông)',
+        ten: 'Nghiệm thu trải vải địa kỹ thuật, rải đá dăm & xếp đá hộc kênh nối tiếp thượng hạ lưu',
         viTri: 'Kênh nối tiếp thượng hạ lưu',
         rStart: 0.88,
-        rEnd: 0.94,
-        sampleText: hasWork(dt.works, /tấm lát|bê tông/i) ? 'Lấy mẫu bê tông tấm lát mái & kênh nối tiếp' : undefined,
-        noiDung: 'Lớp lọc vải địa, đá dăm, đá hộc và tấm lát mái thi công đúng kích thước, cao độ thiết kế.',
-        execText: 'Trải vải địa kỹ thuật, rải đá dăm, xếp đá hộc và lát tấm bê tông kênh nối tiếp.',
+        rEnd: 0.92,
+        noiDung: 'Vải địa kỹ thuật, lớp lọc đá dăm và đá hộc thi công đúng kích thước, cao độ thiết kế.',
+        execText: 'Trải vải địa kỹ thuật, rải đá dăm và xếp đá hộc kênh nối tiếp.',
+      });
+      templates.push({
+        ten: 'Nghiệm thu lát tấm bê tông mái kênh, đường bờ kênh & gờ chắn bánh',
+        viTri: 'Kênh nối tiếp & mặt đê',
+        rStart: 0.91,
+        rEnd: 0.95,
+        sampleText: 'Lấy mẫu bê tông mái kênh, đường bờ kênh & gờ chắn bánh',
+        noiDung: 'Tấm lát mái, đường bờ kênh và gờ chắn bánh đảm bảo mỹ quan và chất lượng thiết kế.',
+        execText: 'Lát tấm bê tông mái kênh, đổ bê tông đường bờ kênh và gờ chắn bánh.',
       });
     }
 
