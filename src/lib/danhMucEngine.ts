@@ -1714,12 +1714,13 @@ export interface DrawingExtractedInfo {
 export function extractDrawingMetadata(texts: string[], fileName = ''): DrawingExtractedInfo {
   const joined = `${fileName} ${texts.join(' ')}`;
 
-  // 1. Tìm cọc CN (CN1A, CN2, ..., CN44)
+  // 1. Tìm cọc CN (CN1A, CN2, ..., CN44) hoặc cọc C (C14, C82, ..., C340)
   const cnMatches = joined.match(/\bCN\d+[A-Z]?\b/gi) || [];
+  const cMatches = cnMatches.length > 0 ? [] : (joined.match(/\bC\d{1,4}[A-Z]?\b/gi) || []);
   const cnMap = new Map<string, number>();
-  for (const raw of cnMatches) {
+  for (const raw of [...cnMatches, ...cMatches]) {
     const up = raw.toUpperCase();
-    const numMatch = up.match(/^CN(\d+)/);
+    const numMatch = up.match(/^CN?(\d+)/);
     const num = numMatch ? Number(numMatch[1]) : 9999;
     if (!cnMap.has(up)) cnMap.set(up, num);
   }

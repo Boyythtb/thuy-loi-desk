@@ -369,18 +369,34 @@ export function BienBanDesignerView({ notify }: Props) {
       notify('Bạn cần chọn file Dự toán (.xlsx / .xlsm / .xls) trước.', 'warning');
       return;
     }
+    if (cadInputMode === 'auto' && !cadInfo) {
+      notify('Bạn đang chọn "Tự động lấy từ CAD / PDF" nhưng chưa nạp file bản vẽ ở Bước 2. Hãy nạp file bản vẽ hoặc chuyển sang "Tôi tự điền thủ công".', 'warning');
+      return;
+    }
+    const effectiveLocation =
+      cadInputMode === 'auto'
+        ? cadInfo?.suggestedLocation || 'Tại công trình'
+        : locationDefault;
+    const effectiveEarthHeight =
+      cadInputMode === 'auto'
+        ? cadInfo?.estimatedEarthHeightM ?? earthHeightM
+        : earthHeightM;
+    const effectiveSegments =
+      cadInputMode === 'auto'
+        ? cadInfo?.suggestedSegments || cadInfo?.suggestedLocation || ''
+        : segmentsText;
     try {
       const res = generateDanhMucAndNhatKy(parsedDt, {
         projectKind,
         projectName: projectName || parsedDt.projectName,
-        locationDefault,
+        locationDefault: effectiveLocation,
         startDate,
         endDate,
         rainDates,
-        earthHeightM,
+        earthHeightM: effectiveEarthHeight,
         manualLayerCm,
         machineLayerCm,
-        segmentsText,
+        segmentsText: effectiveSegments,
       });
       setListBienBan(res.listBienBan);
       setNhatKy(res.nhatKy);
@@ -1103,70 +1119,143 @@ export function BienBanDesignerView({ notify }: Props) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-          <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Vị trí / Lý trình mặc định</label>
-            <input
-              type="text"
-              value={locationDefault}
-              onChange={(e) => setLocationDefault(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-            />
-          </div>
-          {projectKind === 'de' && (
-            <>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Chiều cao đắp TB (m)</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0.3"
-                  value={earthHeightM}
-                  onChange={(e) => setEarthHeightM(Number(e.target.value) || 1.5)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
+        {cadInputMode === 'auto' ? (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
+            {!cadInfo ? (
+              <div className="text-xs text-amber-800 font-medium">
+                Chưa nạp file Bản vẽ CAD / PDF ở Bước 2. Hãy chọn file bản vẽ để tự động lấy lý trình & chiều cao đắp, hoặc bấm{' '}
+                <button
+                  type="button"
+                  onClick={() => setCadInputMode('manual')}
+                  className="underline font-bold text-slate-900 cursor-pointer"
+                >
+                  Tôi tự điền thủ công
+                </button>
+                .
               </div>
-              <div className="grid grid-cols-2 gap-2">
+            ) : (
+              <div className="grid grid-cols-1 gap-2 text-xs text-slate-800 md:grid-cols-3">
+                <div className="rounded-lg bg-white p-2.5 border border-emerald-100">
+                  <span className="text-slate-500 block">Lý trình đọc từ CAD / PDF:</span>
+                  <span className="font-bold text-emerald-900">
+                    {cadInfo.suggestedLocation || 'Không tìm thấy cọc CN/C/Km (sẽ dùng Tại công trình)'}
+                  </span>
+                </div>
+                {(projectKind === 'de' || projectKind === 'de_kfv' || projectKind === 'san_lap') && (
+                  <div className="rounded-lg bg-white p-2.5 border border-emerald-100">
+                    <span className="text-slate-500 block">Phân đoạn đọc từ CAD / PDF:</span>
+                    <span className="font-bold text-emerald-900">
+                      {cadInfo.suggestedSegments || cadInfo.suggestedLocation || 'Chưa tách được phân đoạn (dùng 1 đoạn)'}
+                    </span>
+                  </div>
+                )}
+                {projectKind === 'de' && (
+                  <div className="rounded-lg bg-white p-2.5 border border-emerald-100">
+                    <span className="text-slate-500 block">Chiều cao đắp ước tính (m):</span>
+                    <span className="font-bold text-emerald-900">
+                      {cadInfo.estimatedEarthHeightM !== null
+                        ? `${cadInfo.estimatedEarthHeightM} m`
+                        : `Chưa đọc được cao độ (tạm dùng ${earthHeightM} m)`}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+            {projectKind === 'de' && (
+              <div className="grid grid-cols-2 gap-3 max-w-xs">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Đầm cóc (cm)</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Đầm cóc (cm/lớp)</label>
                   <input
                     type="number"
                     min="10"
                     max="30"
                     value={manualLayerCm}
                     onChange={(e) => setManualLayerCm(Number(e.target.value) || 15)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Đầm máy (cm)</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Đầm máy (cm/lớp)</label>
                   <input
                     type="number"
                     min="15"
                     max="50"
                     value={machineLayerCm}
                     onChange={(e) => setMachineLayerCm(Number(e.target.value) || 30)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
               </div>
-            </>
-          )}
-        </div>
-
-        {projectKind === 'de' && (
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Phân đoạn lý trình đắp đất (ngăn cách bằng dấu phẩy)
-            </label>
-            <input
-              type="text"
-              value={segmentsText}
-              onChange={(e) => setSegmentsText(e.target.value)}
-              placeholder="VD: CN1A-CN9, CN9-CN17, CN17-CN24, CN24-CN36, CN36-CN44"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-            />
+            )}
           </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Vị trí / Lý trình mặc định</label>
+                <input
+                  type="text"
+                  value={locationDefault}
+                  onChange={(e) => setLocationDefault(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              {projectKind === 'de' && (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Chiều cao đắp TB (m)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0.3"
+                      value={earthHeightM}
+                      onChange={(e) => setEarthHeightM(Number(e.target.value) || 1.5)}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Đầm cóc (cm)</label>
+                      <input
+                        type="number"
+                        min="10"
+                        max="30"
+                        value={manualLayerCm}
+                        onChange={(e) => setManualLayerCm(Number(e.target.value) || 15)}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Đầm máy (cm)</label>
+                      <input
+                        type="number"
+                        min="15"
+                        max="50"
+                        value={machineLayerCm}
+                        onChange={(e) => setMachineLayerCm(Number(e.target.value) || 30)}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {(projectKind === 'de' || projectKind === 'de_kfv' || projectKind === 'san_lap') && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Phân đoạn lý trình thi công (ngăn cách bằng dấu phẩy)
+                </label>
+                <input
+                  type="text"
+                  value={segmentsText}
+                  onChange={(e) => setSegmentsText(e.target.value)}
+                  placeholder="VD: CN1A-CN9, CN9-CN17, CN17-CN24, CN24-CN36, CN36-CN44"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+            )}
+          </>
         )}
 
         {/* Chọn ngày mưa */}
