@@ -21,6 +21,7 @@ import {
   parseDtWorkbook,
   parseDxfTextInBrowser,
   parsePdfDrawingText,
+  syncNhatKyAndLayMauFromList,
   type DanhMucRow,
   type DrawingExtractedInfo,
   type LayMauRow,
@@ -443,8 +444,33 @@ export function BienBanDesignerView({ notify }: Props) {
     notify('Đã xuất file Excel Danh mục & Nhật ký thành công!', 'success');
   };
 
-  const updateRowField = (index: number, field: 'tenCongViec' | 'viTri', value: string) => {
-    setListBienBan((prev) => prev.map((r, i) => (i === index ? { ...r, [field]: value } : r)));
+  const syncFromList = (nextList: DanhMucRow[], showToast = false) => {
+    const synced = syncNhatKyAndLayMauFromList(
+      nextList,
+      startDate,
+      endDate,
+      rainDates,
+      locationDefault.trim() || 'Tại công trình'
+    );
+    setListBienBan(synced.listBienBan);
+    setNhatKy(synced.nhatKy);
+    setLayMau(synced.layMau);
+    setStats({ workDays: synced.workDaysCount, rainDays: synced.rainDaysCount });
+    if (showToast) {
+      notify('Đã tự động đồng bộ lại Nhật ký & Lấy mẫu theo Ngày bắt đầu → Ngày kết thúc trong List biên bản.', 'success');
+    }
+  };
+
+  const updateRowField = (index: number, field: 'tenCongViec' | 'viTri' | 'ngayBatDau' | 'ngayKetThuc', value: string) => {
+    const nextList = listBienBan.map((r, i) => (i === index ? { ...r, [field]: value } : r));
+    if (field === 'tenCongViec' || field === 'viTri') {
+      syncFromList(nextList, false);
+    } else {
+      setListBienBan(nextList);
+      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(value.trim())) {
+        syncFromList(nextList, false);
+      }
+    }
   };
 
   if (activeTool === 'hub') {
@@ -1448,9 +1474,10 @@ export function BienBanDesignerView({ notify }: Props) {
                     <th className="p-2 text-center w-12">STT</th>
                     <th className="p-2 text-left min-w-[260px]">Tên công việc (bấm để sửa)</th>
                     {projectKind !== 'cong' && <th className="p-2 text-left min-w-[160px]">Vị trí (Lý trình)</th>}
+                    <th className="p-2 text-center w-28">Ngày bắt đầu</th>
+                    <th className="p-2 text-center w-28">Ngày kết thúc</th>
                     <th className="p-2 text-center">Ngày NT</th>
                     <th className="p-2 text-center">Ngày YC</th>
-                    {projectKind === 'de' && <th className="p-2 text-center">Bắt đầu → Kết thúc</th>}
                     {projectKind === 'de' && <th className="p-2 text-center">Lấy mẫu K</th>}
                   </tr>
                 </thead>
@@ -1476,17 +1503,32 @@ export function BienBanDesignerView({ notify }: Props) {
                           />
                         </td>
                       )}
+                      <td className="border-t border-slate-200 p-1">
+                        <input
+                          type="text"
+                          value={row.ngayBatDau}
+                          onChange={(e) => updateRowField(idx, 'ngayBatDau', e.target.value)}
+                          onBlur={() => syncFromList(listBienBan, false)}
+                          placeholder="dd/mm/yyyy"
+                          className="w-24 bg-transparent px-1 py-0.5 text-center focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400 rounded"
+                        />
+                      </td>
+                      <td className="border-t border-slate-200 p-1">
+                        <input
+                          type="text"
+                          value={row.ngayKetThuc}
+                          onChange={(e) => updateRowField(idx, 'ngayKetThuc', e.target.value)}
+                          onBlur={() => syncFromList(listBienBan, false)}
+                          placeholder="dd/mm/yyyy"
+                          className="w-24 bg-transparent px-1 py-0.5 text-center focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400 rounded"
+                        />
+                      </td>
                       <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
                         {row.ngayNT}/{row.thangNT}/{row.namNT}
                       </td>
                       <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
                         {row.ngayYC}/{row.thangYC}/{row.namYC}
                       </td>
-                      {projectKind === 'de' && (
-                        <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
-                          {row.ngayBatDau} → {row.ngayKetThuc} ({row.soNgay}n)
-                        </td>
-                      )}
                       {projectKind === 'de' && (
                         <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
                           {row.ngayLayMauDoChat}

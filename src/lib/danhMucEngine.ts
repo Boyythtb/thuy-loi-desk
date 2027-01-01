@@ -307,7 +307,7 @@ export function generateDanhMucAndNhatKy(
   cfg: GenerateConfig
 ): { listBienBan: DanhMucRow[]; nhatKy: NhatKyRow[]; layMau: LayMauRow[]; workDaysCount: number; rainDaysCount: number } {
   const rainSet = new Set(cfg.rainDates);
-  const { allDays, workDays } = buildCalendar(cfg.startDate, cfg.endDate, rainSet);
+  const { workDays } = buildCalendar(cfg.startDate, cfg.endDate, rainSet);
   if (workDays.length < 3) {
     throw new Error('Số ngày làm việc (không mưa) phải tối thiểu 3 ngày để phân bổ danh mục.');
   }
@@ -1743,9 +1743,73 @@ export function generateDanhMucAndNhatKy(
       _sampleMode: tpl.sampleMode,
     });
   }
+  return syncNhatKyAndLayMauFromList(listBienBan, cfg.startDate, cfg.endDate, cfg.rainDates, locMain);
+}
+
+function parseVnDateStr(s: string): Date | null {
+  const m = String(s || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return null;
+  const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function syncNhatKyAndLayMauFromList(
+  listBienBan: DanhMucRow[],
+  startDate: string,
+  endDate: string,
+  rainDates: string[],
+  locationDefault: string
+): { listBienBan: DanhMucRow[]; nhatKy: NhatKyRow[]; layMau: LayMauRow[]; workDaysCount: number; rainDaysCount: number } {
+  const rainSet = new Set(rainDates);
+  const { allDays, workDays } = buildCalendar(startDate, endDate, rainSet);
+  const locMain = locationDefault.trim() || 'Tại công trình';
+  if (workDays.length === 0) {
+    return { listBienBan, nhatKy: [], layMau: [], workDaysCount: 0, rainDaysCount: allDays.length };
+  }
+
+  const findWorkIdxOnOrAfter = (dt: Date): number => {
+    const t = dt.getTime();
+    for (let i = 0; i < workDays.length; i++) {
+      if (workDays[i].dt.getTime() >= t) return i;
+    }
+    return workDays.length - 1;
+  };
+  const findWorkIdxOnOrBefore = (dt: Date): number => {
+    const t = dt.getTime();
+    for (let i = workDays.length - 1; i >= 0; i--) {
+      if (workDays[i].dt.getTime() <= t) return i;
+    }
+    return 0;
+  };
+
+  const syncedList = listBienBan.map((row) => {
+    const copy = { ...row };
+    const dtS = parseVnDateStr(copy.ngayBatDau);
+    const dtE = parseVnDateStr(copy.ngayKetThuc);
+    if (dtS && dtE) {
+      const sIdx = findWorkIdxOnOrAfter(dtS);
+      const eIdx = Math.max(sIdx, findWorkIdxOnOrBefore(dtE));
+      copy._startIdx = sIdx;
+      copy._endIdx = eIdx;
+      const realE = workDays[eIdx].dt;
+      const ycIdx = eIdx > sIdx ? Math.max(sIdx, eIdx - 1) : eIdx;
+      const dtYC = workDays[ycIdx].dt;
+      copy.ngayNT = realE.getDate();
+      copy.thangNT = realE.getMonth() + 1;
+      copy.namNT = realE.getFullYear();
+      copy.ngayYC = dtYC.getDate();
+      copy.thangYC = dtYC.getMonth() + 1;
+      copy.namYC = dtYC.getFullYear();
+      copy.soNgay = eIdx - sIdx + 1;
+      if (copy.ngayLayMauDoChat) {
+        copy.ngayLayMauDoChat = fmtDateVN(realE);
+      }
+    }
+    return copy;
+  });
 
   // Pre-compute ngày lấy mẫu: bê tông/vữa/cấu kiện lấy trước ngày NT ~7 ngày (R7); độ chặt K/cao trình lấy đúng ngày thi công
-  for (const row of listBienBan) {
+  for (const row of syncedList) {
     if (!row._sampleText || row._startIdx === undefined || row._endIdx === undefined) continue;
     if (/độ chặt|cao trình/i.test(row._sampleText)) {
       row._sampleIdx = row._endIdx;
@@ -1794,11 +1858,13 @@ export function generateDanhMucAndNhatKy(
       let dayNoiDung = '';
       let dayTu = '';
       let dayDen = '';
-      for (const row of listBienBan) {
+      for (const row of syncedList) {
         if (row._startIdx === undefined || row._endIdx === undefined) continue;
         if (wCursor >= row._startIdx && wCursor <= row._endIdx) {
-          if (!row._isGroupHeader && row._execText && !lines.includes(row._execText)) {
-            lines.push(row._execText);
+          const fallbackExec = row.tenCongViec.replace(/^nghiệm thu\s+/i, '');
+          const execLine = row._execText || `Thi công ${fallbackExec.charAt(0).toLowerCase()}${fallbackExec.slice(1)}`;
+          if (!row._isGroupHeader && execLine && !lines.includes(execLine)) {
+            lines.push(execLine);
           }
           if (row.viTri && !locs.includes(row.viTri)) locs.push(row.viTri);
           if (!dayNoiDung && row.noiDung) dayNoiDung = row.noiDung;
@@ -1827,7 +1893,7 @@ export function generateDanhMucAndNhatKy(
           noiDung: s.row.noiDung || 'Lấy mẫu kiểm tra chất lượng theo quy định hiện hành.',
         });
       }
-      for (const row of listBienBan) {
+      for (const row of syncedList) {
         if (row.stt !== '' && row._endIdx === wCursor && /^nghiệm thu/i.test(row.tenCongViec)) {
           if (!lines.includes(row.tenCongViec)) lines.push(row.tenCongViec);
           if (row.viTri && !locs.includes(row.viTri)) locs.push(row.viTri);
@@ -1857,7 +1923,7 @@ export function generateDanhMucAndNhatKy(
   });
 
   return {
-    listBienBan,
+    listBienBan: syncedList,
     nhatKy,
     layMau,
     workDaysCount: workDays.length,
@@ -1894,23 +1960,23 @@ export async function exportDanhMucWorkbook(
   });
 
   if (projectKind === 'cong') {
-    const headers = ['STT', 'Tên công việc', 'Ngày NT', 'Tháng NT', 'Năm\nNT', 'Ngày YC', 'Tháng YC', 'Năm YC', 'Từ', 'Đến', 'Nội dung công việc'];
-    const widths = [6, 54, 9, 9, 8, 9, 9, 8, 8, 8, 54];
+    const headers = ['STT', 'Tên công việc', 'Ngày NT', 'Tháng NT', 'Năm\nNT', 'Ngày YC', 'Tháng YC', 'Năm YC', 'Từ', 'Đến', 'Nội dung công việc', 'Ngày bắt đầu', 'Ngày kết thúc'];
+    const widths = [6, 54, 9, 9, 8, 9, 9, 8, 8, 8, 54, 13, 13];
     ws1.columns = headers.map((h, i) => ({ header: h, width: widths[i] }));
     listBienBan.forEach((r) => {
       ws1.addRow([
         r.stt, r.tenCongViec, r.ngayNT, r.thangNT, r.namNT,
-        r.ngayYC, r.thangYC, r.namYC, r.tu, r.den, r.noiDung,
+        r.ngayYC, r.thangYC, r.namYC, r.tu, r.den, r.noiDung, r.ngayBatDau, r.ngayKetThuc,
       ]);
     });
   } else if (projectKind === 'diem' || projectKind === 'de_kfv' || projectKind === 'san_lap' || projectKind === 'ke') {
-    const headers = ['STT', 'Tên công việc', 'Vị trí ( Lý trình )', 'Ngày NT', 'Tháng NT', 'Năm\nNT', 'Ngày YC', 'Tháng YC', 'Năm YC', 'Từ', 'Đến', 'Nội dung công việc'];
-    const widths = [6, 48, 28, 9, 9, 8, 9, 9, 8, 8, 8, 52];
+    const headers = ['STT', 'Tên công việc', 'Vị trí ( Lý trình )', 'Ngày NT', 'Tháng NT', 'Năm\nNT', 'Ngày YC', 'Tháng YC', 'Năm YC', 'Từ', 'Đến', 'Nội dung công việc', 'Ngày bắt đầu', 'Ngày kết thúc'];
+    const widths = [6, 48, 28, 9, 9, 8, 9, 9, 8, 8, 8, 52, 13, 13];
     ws1.columns = headers.map((h, i) => ({ header: h, width: widths[i] }));
     listBienBan.forEach((r) => {
       ws1.addRow([
         r.stt, r.tenCongViec, r.viTri, r.ngayNT, r.thangNT, r.namNT,
-        r.ngayYC, r.thangYC, r.namYC, r.tu, r.den, r.noiDung,
+        r.ngayYC, r.thangYC, r.namYC, r.tu, r.den, r.noiDung, r.ngayBatDau, r.ngayKetThuc,
       ]);
     });
   } else {
