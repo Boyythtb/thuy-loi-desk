@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
 
-export type ProjectKind = 'de' | 'diem' | 'cong' | 'de_kfv' | 'san_lap';
+export type ProjectKind = 'de' | 'diem' | 'cong' | 'de_kfv' | 'san_lap' | 'ke';
 
 export interface ParsedWorkItem {
   code: string;
@@ -1150,7 +1150,7 @@ export function generateDanhMucAndNhatKy(
       noiDung: 'Mặt bằng hoàn thiện sạch sẽ, đạt cao độ thiết kế, đủ điều kiện bàn giao.',
       execText: 'Thu dọn vệ sinh, hoàn trả mặt bằng công trình.',
     });
-  } else {
+  } else if (cfg.projectKind === 'de') {
     // FORM ĐÊ / ĐƯỜNG (19 CỘT CHUẨN MẪU 2, 3, 6)
     templates.push({
       ten: 'Giao vị trí công trình',
@@ -1408,6 +1408,221 @@ export function generateDanhMucAndNhatKy(
       noiDung: 'Đất thải đã chuyển ra bãi đổ; mặt bằng sạch sẽ, đủ điều kiện nghiệm thu bàn giao.',
       execText: 'Vận chuyển đất thải ra bãi đổ, thu dọn vệ sinh và hoàn trả mặt bằng.',
     });
+  } else if (cfg.projectKind === 'ke') {
+    // FORM KÈ (12 CỘT LIST | 6 CỘT NHẬT KÝ & LẤY MẪU — CHUẨN KÈ ĐÔNG PHÚ, THÁI HẠC, HỮU LỘC)
+    const segsKe = cfg.segmentsText
+      .split(/[,;\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const effectiveSegs = segsKe.length > 0 ? segsKe : [locMain];
+    const nSlabBatches = Math.max(1, Math.min(12, Math.round(cfg.precastBatches ?? 3)));
+
+    templates.push({
+      ten: 'Bàn giao vị trí công trình',
+      viTri: 'Tại công trình',
+      rStart: 0,
+      rEnd: 0,
+      noiDung: 'Bàn giao mặt bằng, tim tuyến, cọc mốc công trình phù hợp yêu cầu thiết kế.',
+      execText: 'Bàn giao vị trí công trình.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu máy, thiết bị phục vụ thi công',
+      viTri: 'Tại công trình',
+      rStart: 0.02,
+      rEnd: 0.03,
+      noiDung: `Máy móc, thiết bị đưa đến công trình phù hợp yêu cầu thiết kế (${machinesSummary}).`,
+      execText: 'Tập kết máy móc, thiết bị phục vụ thi công.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu lắp đặt cột báo hiệu, phao cảnh báo phục vụ an toàn giao thông đường sông',
+      viTri: locMain,
+      rStart: 0.03,
+      rEnd: 0.04,
+      noiDung: 'Hệ thống báo hiệu, phao cảnh báo đường thủy lắp đặt đúng vị trí, đảm bảo an toàn.',
+      execText: 'Lắp đặt cột báo hiệu, phao cảnh báo ATGT đường sông.',
+    });
+    templates.push({
+      ten: 'Kiểm tra địa hình, hiện trạng lòng sông & mái kè trước khi thi công',
+      viTri: locMain,
+      rStart: 0.04,
+      rEnd: 0.06,
+      noiDung: 'Hiện trạng lòng sông, mái kè phù hợp hồ sơ thiết kế thi công đã được phê duyệt.',
+      execText: 'Kiểm tra địa hình, hiện trạng lòng sông và phát quang mái kè.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu lán trại, làm móng CPĐD & láng nền bãi đúc cấu kiện bê tông',
+      viTri: 'Tại bãi đúc',
+      rStart: 0.06,
+      rEnd: 0.09,
+      noiDung: 'Lán trại và bãi đúc cấu kiện bê tông bằng phẳng, sạch sẽ, phục vụ tốt thi công.',
+      execText: 'Làm lán trại, san đắp và láng nền bãi đúc cấu kiện bê tông.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu đá hộc, phên rồng lưới thép mạ kẽm / rọ đá trước khi đưa vào sử dụng',
+      viTri: 'Tại công trình',
+      rStart: 0.08,
+      rEnd: 0.12,
+      sampleText: 'Lấy mẫu đá hộc & phên rồng lưới thép mạ kẽm đầu vào',
+      sampleMode: 'start',
+      noiDung: 'Đá hộc đúng kích cỡ, cường độ; phên rồng, rọ đá đảm bảo quy cách và chứng chỉ chất lượng.',
+      execText: 'Tập kết đá hộc, phên rồng lưới thép mạ kẽm về công trình.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu xi măng PCB, cát vàng, đá 1x2, 2x4, thép fi6..fi14, vải địa kỹ thuật, giấy dầu, nhựa bitum trước khi đưa vào sử dụng',
+      viTri: 'Tại công trình',
+      rStart: 0.1,
+      rEnd: 0.15,
+      sampleText: 'Lấy mẫu thép, xi măng, cát, đá & vải địa kỹ thuật đầu vào',
+      sampleMode: 'start',
+      noiDung: 'Vật liệu xây dựng đưa về công trình có đầy đủ chứng chỉ chất lượng theo thiết kế.',
+      execText: 'Tập kết xi măng, cát, đá, thép, vải địa kỹ thuật, giấy dầu và nhựa bitum.',
+    });
+
+    // Chân kè: Đá gieo tạo mái + Thả rồng thép lõi đá + Đá phủ đầu rồng theo từng đoạn
+    effectiveSegs.forEach((seg, idx) => {
+      const span = 0.24 / effectiveSegs.length;
+      const base = 0.15 + idx * span;
+      templates.push({
+        ten: `Nghiệm thu hoàn thành giai đoạn đá gieo tạo mái (${seg})`,
+        viTri: seg,
+        rStart: base,
+        rEnd: base + span * 0.35,
+        noiDung: 'Đá gieo tạo mái đúng cao độ, mái dốc và khối lượng theo thiết kế.',
+        execText: `Thi công đá gieo tạo mái (${seg}).`,
+      });
+      templates.push({
+        ten: `Nghiệm thu hoàn thành giai đoạn thả rồng thép lõi đá (${seg})`,
+        viTri: seg,
+        rStart: base + span * 0.35,
+        rEnd: base + span * 0.72,
+        noiDung: 'Rồng thép lõi đá đóng buộc chắc chắn, thả đúng vị trí và cao độ chân kè.',
+        execText: `Làm và thả rồng thép lõi đá hộc (${seg}).`,
+      });
+      templates.push({
+        ten: `Nghiệm thu đá phủ đầu rồng & đá chèn khe rồng (${seg})`,
+        viTri: seg,
+        rStart: base + span * 0.72,
+        rEnd: base + span * 0.96,
+        noiDung: 'Đá phủ đầu rồng và đá chèn khe rồng xếp kín khít, ổn định chân kè.',
+        execText: `Thi công đá phủ đầu rồng và chèn khe rồng (${seg}).`,
+      });
+    });
+
+    // Đúc tấm lát mái song song tại bãi đúc
+    for (let b = 1; b <= nSlabBatches; b++) {
+      const bSpan = 0.2 / nSlabBatches;
+      const bStart = 0.18 + (b - 1) * bSpan;
+      templates.push({
+        ten: `Nghiệm thu SXLD ván khuôn, thép móc & đổ bê tông tấm lát mái (Đợt ${b}/${nSlabBatches})`,
+        viTri: 'Tại bãi đúc',
+        rStart: bStart,
+        rEnd: bStart + bSpan * 0.9,
+        sampleText: `Lấy mẫu bê tông tấm lát mái kè (Đợt ${b}/${nSlabBatches})`,
+        noiDung: `Tấm bê tông lát mái đợt ${b} đúng kích thước hình học, mác bê tông và bảo dưỡng theo thiết kế.`,
+        execText: `SXLD ván khuôn, thép móc và đổ bê tông tấm lát mái đợt ${b}/${nSlabBatches}.`,
+      });
+    }
+
+    // Tường khóa cuối kè & Khung dầm mái kè (đơn lẻ 1,3,5... / đơn chẵn 2,4,6...)
+    templates.push({
+      ten: 'Nghiệm thu đào, đắp, bạt đất mái kè, cơ kè + trải vải địa kỹ thuật + rải đá dăm lót (chân dầm + cơ kè)',
+      viTri: locMain,
+      rStart: 0.4,
+      rEnd: 0.48,
+      noiDung: 'Mái kè, cơ kè tạo phẳng đúng độ dốc; vải địa kỹ thuật và đá dăm lót đúng chiều dày thiết kế.',
+      execText: 'Đào đắp bạt mái kè, cơ kè, trải vải địa kỹ thuật và rải đá dăm lót.',
+    });
+    if (hasWork(dt.works, /khóa|tường khóa/i)) {
+      templates.push({
+        ten: 'Nghiệm thu đào móng, bê tông lót, ván khuôn & bê tông tường khóa cuối kè',
+        viTri: 'Đầu & cuối kè',
+        rStart: 0.47,
+        rEnd: 0.55,
+        sampleText: 'Lấy mẫu bê tông tường khóa cuối kè',
+        noiDung: 'Tường khóa cuối kè thi công đúng kích thước, mác bê tông thiết kế.',
+        execText: 'Đào móng, lắp ván khuôn và đổ bê tông tường khóa cuối kè.',
+      });
+    }
+    templates.push({
+      ten: 'Nghiệm thu bê tông lót đáy khung dầm mái kè',
+      viTri: locMain,
+      rStart: 0.54,
+      rEnd: 0.58,
+      sampleText: 'Lấy mẫu bê tông lót đáy khung dầm',
+      noiDung: 'Bê tông lót đáy khung dầm đổ đúng chiều dày và cao độ thiết kế.',
+      execText: 'Đổ bê tông lót đáy khung dầm mái kè.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu ván khuôn, cốt thép khung dầm theo đơn lẻ (1, 3, 5, 7...)',
+      viTri: locMain,
+      rStart: 0.58,
+      rEnd: 0.63,
+      noiDung: 'Ván khuôn, cốt thép khung dầm đơn lẻ lắp đặt đúng kích thước, khoảng cách thiết kế.',
+      execText: 'Lắp dựng ván khuôn, cốt thép khung dầm theo đơn lẻ (1, 3, 5...).',
+    });
+    templates.push({
+      ten: 'Nghiệm thu ván khuôn, cốt thép khung dầm + dán giấy dầu, quét nhựa bitum theo đơn chẵn (2, 4, 6, 8...)',
+      viTri: locMain,
+      rStart: 0.63,
+      rEnd: 0.68,
+      noiDung: 'Ván khuôn, cốt thép đơn chẵn, giấy dầu và nhựa bitum khe co dãn thi công đúng thiết kế.',
+      execText: 'Lắp dựng ván khuôn, cốt thép khung dầm đơn chẵn và dán giấy dầu, quét nhựa bitum.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu bê tông khung dầm mái kè',
+      viTri: locMain,
+      rStart: 0.68,
+      rEnd: 0.74,
+      sampleText: 'Lấy mẫu bê tông khung dầm mái kè',
+      noiDung: 'Bê tông khung dầm đạt mác thiết kế, đầm chắc và bảo dưỡng đúng quy định.',
+      execText: 'Đổ bê tông khung dầm mái kè.',
+    });
+
+    // Đường đỉnh kè & Hoàn thiện mái kè
+    templates.push({
+      ten: 'Nghiệm thu bê tông lót & cốp pha đường đỉnh kè theo đơn lẻ (1, 3, 5...) và đơn chẵn (2, 4, 6...) + dán giấy dầu, quét nhựa bitum',
+      viTri: locMain,
+      rStart: 0.74,
+      rEnd: 0.81,
+      noiDung: 'Đường đỉnh kè lắp dựng cốp pha xen kẽ, khe co dãn dán giấy dầu, quét nhựa bitum đúng kỹ thuật.',
+      execText: 'Đổ bê tông lót và lắp dựng cốp pha đường đỉnh kè đơn lẻ/đơn chẵn.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu bê tông đường đỉnh kè',
+      viTri: locMain,
+      rStart: 0.81,
+      rEnd: 0.86,
+      sampleText: 'Lấy mẫu bê tông đường đỉnh kè',
+      noiDung: 'Bê tông đường đỉnh kè phẳng, đúng cao độ, chiều dày và mác thiết kế.',
+      execText: 'Đổ bê tông đường đỉnh kè.',
+    });
+    if (hasWork(dt.works, /bậc lên xuống|xây trát/i)) {
+      templates.push({
+        ten: 'Nghiệm thu xây trát hoàn thiện bậc lên xuống mái kè',
+        viTri: locMain,
+        rStart: 0.85,
+        rEnd: 0.89,
+        sampleText: 'Lấy mẫu vữa xây trát bậc lên xuống mái kè',
+        noiDung: 'Bậc lên xuống mái kè xây trát phẳng đẹp, chắc chắn, đúng vị trí thiết kế.',
+        execText: 'Xây trát hoàn thiện bậc lên xuống mái kè.',
+      });
+    }
+    templates.push({
+      ten: 'Nghiệm thu vận chuyển, lắp đặt tấm lát bê tông + bê tông chèn tấm lát & đá lát khan cơ kè hoàn thiện mái kè',
+      viTri: locMain,
+      rStart: 0.89,
+      rEnd: 0.96,
+      noiDung: 'Tấm lát bê tông lắp đặt khít phẳng, chèn mạch chắc chắn; đá lát khan cơ kè đúng thiết kế.',
+      execText: 'Vận chuyển, lắp đặt tấm lát bê tông, chèn bê tông và lát đá khan cơ kè.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu phá dỡ bãi đúc cấu kiện, đắp đất hoàn thiện đỉnh kè, vận chuyển đất thải ra bãi đổ & bàn giao',
+      viTri: locMain,
+      rStart: 0.96,
+      rEnd: 1,
+      noiDung: 'Bãi đúc đã thu dọn, đỉnh kè hoàn thiện, mặt bằng sạch sẽ đủ điều kiện bàn giao.',
+      execText: 'Phá dỡ bãi đúc, đắp đất hoàn thiện đỉnh kè và vận chuyển đất thải ra bãi đổ.',
+    });
   }
 
   // Convert templates into DanhMucRow[]
@@ -1658,7 +1873,7 @@ export async function exportDanhMucWorkbook(
         r.ngayYC, r.thangYC, r.namYC, r.tu, r.den, r.noiDung,
       ]);
     });
-  } else if (projectKind === 'diem' || projectKind === 'de_kfv' || projectKind === 'san_lap') {
+  } else if (projectKind === 'diem' || projectKind === 'de_kfv' || projectKind === 'san_lap' || projectKind === 'ke') {
     const headers = ['STT', 'Tên công việc', 'Vị trí ( Lý trình )', 'Ngày NT', 'Tháng NT', 'Năm\nNT', 'Ngày YC', 'Tháng YC', 'Năm YC', 'Từ', 'Đến', 'Nội dung công việc'];
     const widths = [6, 48, 28, 9, 9, 8, 9, 9, 8, 8, 8, 52];
     ws1.columns = headers.map((h, i) => ({ header: h, width: widths[i] }));

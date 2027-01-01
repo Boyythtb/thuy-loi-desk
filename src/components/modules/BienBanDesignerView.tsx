@@ -273,7 +273,9 @@ export function BienBanDesignerView({ notify }: Props) {
       setProjectName(summary.projectName);
       // Tự gợi ý loại công trình theo từ khóa trong tên dự án / công tác
       const worksJoined = summary.works.map((w) => w.name).join(' ');
-      if (/san lấp|phên nứa|đắp cát/i.test(summary.projectName + ' ' + worksJoined) && !/đê hữu|đê tả|BTNC/i.test(summary.projectName)) {
+      if (/kè\b|rồng.*đá|đá gieo|tấm lát mái/i.test(summary.projectName + ' ' + worksJoined) && !/đê hữu|đê tả/i.test(worksJoined)) {
+        setProjectKind('ke');
+      } else if (/san lấp|phên nứa|đắp cát/i.test(summary.projectName + ' ' + worksJoined) && !/đê hữu|đê tả|BTNC/i.test(summary.projectName)) {
         setProjectKind('san_lap');
       } else if (/kfv|sikadur|khoan lỗ.*cắm thép|gờ chắn bánh/i.test(summary.projectName + ' ' + worksJoined)) {
         setProjectKind('de_kfv');
@@ -944,7 +946,7 @@ export function BienBanDesignerView({ notify }: Props) {
           </button>
           <div>
             <h2 className="text-lg font-bold text-slate-900">Tạo Danh mục Biên bản & Nhật ký từ DT + Bản vẽ</h2>
-            <p className="text-xs text-slate-500">Chuẩn hóa đủ 5 loại: Đê đắp áp trúc (19 cột) • Điếm (12 cột) • Cống (11 cột) • Cứng hóa mặt đê (12/5 cột) • San lấp (12/6 cột)</p>
+            <p className="text-xs text-slate-500">Chuẩn hóa đủ 6 loại: Đê đắp áp trúc (19 cột) • Điếm (12 cột) • Cống (11 cột) • Cứng hóa mặt đê (12/5 cột) • San lấp (12/6 cột) • Kè (12/6 cột)</p>
           </div>
         </div>
         {listBienBan.length > 0 && (
@@ -971,6 +973,7 @@ export function BienBanDesignerView({ notify }: Props) {
                 { id: 'cong', label: '3. Cống', desc: '11 cột đồng bộ cả List, Nhật ký & Mẫu' },
                 { id: 'de_kfv', label: '4. Cứng hóa mặt đê', desc: '12 cột List • 5 cột NK & Mẫu • Sikadur, vai đê, gờ chắn' },
                 { id: 'san_lap', label: '5. San lấp', desc: '12 cột List • 6 cột NK & Mẫu • Đắp theo cao trình' },
+                { id: 'ke', label: '6. Kè', desc: '12 cột List • 6 cột NK & Mẫu • Đá gieo, rồng đá, khung dầm lẻ/chẵn, tấm lát' },
               ] as const
             ).map((opt) => (
               <button
@@ -1258,7 +1261,7 @@ export function BienBanDesignerView({ notify }: Props) {
           </div>
         )}
 
-        {(projectKind === 'de' || projectKind === 'de_kfv' || projectKind === 'san_lap') && (
+        {(projectKind === 'de' || projectKind === 'de_kfv' || projectKind === 'san_lap' || projectKind === 'ke') && (
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">
               Phân đoạn lý trình thi công (ngăn cách bằng dấu phẩy){' '}
