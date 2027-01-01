@@ -201,10 +201,10 @@ function isMajorSectionHeader(raw: string): string | null {
   const s = raw.replace(/\s+/g, ' ').trim();
   if (!s) return null;
   if (/^(cộng|tổng cộng|tầng\s*\d+|đào đắp đất|cứng ho[aá] mặt đê)/i.test(s)) return null;
-  const cleaned = s.replace(/^[A-Z]\s*\/\s*/i, '').replace(/^[IVX]+\s*\/\s*/i, '').trim();
+  const cleaned = s.replace(/^[A-Z]\s*[\/.]\s*/i, '').replace(/^[IVX]+\s*[\/.]\s*/i, '').trim();
   if (!cleaned) return null;
   // Các nhóm tiểu mục chuẩn trong KL hoàn thành 2026
-  if (/^(A|B|C|D)\s*\//i.test(s) && !/đào đắp|cứng ho[aá]/i.test(cleaned)) {
+  if (/^(A|B|C|D)\s*[\/.]\s*\S/i.test(s) && !/đào đắp|cứng ho[aá]/i.test(cleaned)) {
     return cleaned.toUpperCase();
   }
   if (
@@ -307,6 +307,8 @@ function parseDtWithSections(buffer: ArrayBuffer): { title: string; subSections:
     if (!code && !stt && !unit && vol === 0) {
       const major = isMajorSectionHeader(name);
       if (major) {
+        // "MÁI" nằm dưới IV/ HOÀN THIỆN (Điếm) vẫn thuộc nhóm HOÀN THIỆN, không tách thành MÁI của phần xây lắp
+        if (major === 'MÁI' && currentSub.title === 'HOÀN THIỆN') continue;
         if (currentSub.items.length > 0) subSections.push(currentSub);
         currentSub = { title: major, items: [] };
       }

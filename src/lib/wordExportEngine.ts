@@ -557,11 +557,26 @@ export async function generatePhieuAndBbntWordDocx(
 
     // Thay thông tin công trình chung cho mọi dự án khi người dùng có nhập
     if (meta.packageName.trim()) {
+      const pkg = meta.packageName.trim();
       replaceTextInNode(
         doc,
         wrapper,
         'Thi công xây dựng công trình thuộc Báo cáo kinh tế - kỹ thuật Duy tu bảo dưỡng đê điều năm 2026, tỉnh Hưng Yên',
-        meta.packageName.trim()
+        pkg
+      );
+      // BBNT mục 5 có biến thể chữ thường và thiếu khoảng trắng sau dấu phẩy ("2026,tỉnh Hưng Yên")
+      const pkgLower = pkg.charAt(0).toLowerCase() + pkg.slice(1);
+      replaceTextInNode(
+        doc,
+        wrapper,
+        'thi công xây dựng công trình thuộc Báo cáo kinh tế - kỹ thuật Duy tu bảo dưỡng đê điều năm 2026,tỉnh Hưng Yên',
+        pkgLower
+      );
+      replaceTextInNode(
+        doc,
+        wrapper,
+        'thi công xây dựng công trình thuộc Báo cáo kinh tế - kỹ thuật Duy tu bảo dưỡng đê điều năm 2026, tỉnh Hưng Yên',
+        pkgLower
       );
     }
     if (meta.projectTitle.trim()) {
@@ -632,6 +647,14 @@ export async function generatePhieuAndBbntWordDocx(
       replaceTextInNode(doc, wrapper, 'LIÊN DANH DUY TU BẢO DƯỠNG ĐÊ ĐIỀU NĂM 2026, TỈNH HƯNG YÊN', meta.contractorGroup.trim().toUpperCase());
       replaceTextInNode(doc, wrapper, 'Liên danh Duy tu bảo dưỡng đê điều năm 2026, tỉnh Hưng Yên', meta.contractorGroup.trim());
     }
+    if (meta.province.trim()) {
+      const rawProv = meta.province.trim();
+      const provTitle = /^(tỉnh|tp\.?|thành phố)\s+/i.test(rawProv) ? rawProv : `Tỉnh ${rawProv}`;
+      const provLower = /^(tỉnh|tp\.?|thành phố)\s+/i.test(rawProv) ? rawProv : `tỉnh ${rawProv}`;
+      replaceTextInNode(doc, wrapper, 'Tỉnh Hưng Yên', provTitle);
+      replaceTextInNode(doc, wrapper, 'tỉnh Hưng Yên', provLower);
+      replaceTextInNode(doc, wrapper, 'TỈNH HƯNG YÊN', provTitle.toUpperCase());
+    }
     if (meta.contractorLead.trim()) {
       replaceTextInNode(doc, wrapper, 'Công ty Cổ phần Xây dựng Hải Phong', meta.contractorLead.trim());
     }
@@ -645,6 +668,16 @@ export async function generatePhieuAndBbntWordDocx(
     // Kiểm tra xem mẫu có dòng "2. Vị trí:" riêng hay không
     const allParasCheck = Array.from(wrapper.getElementsByTagNameNS(W_NS, 'p'));
     const hasSeparateLocationLine = allParasCheck.some((p) => /^\d+\.\s*Vị trí:/i.test(getParagraphText(p).trim()));
+    const isInsideTable = (el: Element): boolean => {
+      let cur: Node | null = el.parentNode;
+      while (cur && cur !== wrapper) {
+        if (cur.nodeType === 1 && ((cur as Element).localName === 'tc' || (cur as Element).localName === 'tbl')) {
+          return true;
+        }
+        cur = cur.parentNode;
+      }
+      return false;
+    };
 
     let seenFirstHeaderDate = false;
     let removeNextDots = false;
@@ -712,28 +745,28 @@ export async function generatePhieuAndBbntWordDocx(
         const prefix = trimmed.match(/^\d+\.\s*Vị trí:/i)?.[0] || '2. Vị trí:';
         setParagraphText(doc, p, `${prefix} ${row.viTri}`);
       }
-      // 5. Thành phần tham gia — giữ khoảng cách / tab rõ ràng trước "Chức vụ:" và chỉ thay khi có nhập
-      else if (/Bùi Bảo Việt/i.test(txt)) {
+      // 5. Thành phần tham gia — chỉ thay dòng danh sách (ngoài bảng chữ ký), giữ tab rõ ràng trước "Chức vụ:" và chỉ thay khi có nhập
+      else if (!isInsideTable(p) && /Bùi Bảo Việt/i.test(txt) && (meta.tvgsPerson2.trim() || meta.tvgsRole2.trim())) {
         const name = meta.tvgsPerson2.trim() || '........................';
         const role = meta.tvgsRole2.trim() || '........................';
         setParagraphText(doc, p, `- Ông/Bà: ${name}\tChức vụ: ${role}`);
-      } else if (/^-\s*Ông:.*Chức vụ:/i.test(trimmed) && (meta.tvgsPerson1.trim() || meta.tvgsRole1.trim())) {
+      } else if (!isInsideTable(p) && /^-\s*Ông:.*Chức vụ:/i.test(trimmed) && (meta.tvgsPerson1.trim() || meta.tvgsRole1.trim())) {
         const name = meta.tvgsPerson1.trim() || '........................';
         const role = meta.tvgsRole1.trim() || '........................';
         setParagraphText(doc, p, `- Ông/Bà: ${name}\tChức vụ: ${role}`);
-      } else if (/Trương Văn Linh/i.test(txt)) {
+      } else if (!isInsideTable(p) && /Trương Văn Linh/i.test(txt) && (meta.coordPerson1.trim() || meta.coordRole1.trim())) {
         const name = meta.coordPerson1.trim() || '........................';
         const role = meta.coordRole1.trim() || '........................';
         setParagraphText(doc, p, `- Ông/Bà: ${name}\tChức vụ: ${role}`);
-      } else if (/Nguyễn Đức Đạt/i.test(txt)) {
+      } else if (!isInsideTable(p) && /Nguyễn Đức Đạt/i.test(txt) && (meta.coordPerson2.trim() || meta.coordRole2.trim())) {
         const name = meta.coordPerson2.trim() || '........................';
         const role = meta.coordRole2.trim() || '........................';
         setParagraphText(doc, p, `- Ông/Bà: ${name}\tChức vụ: ${role}`);
-      } else if (/Hoàng Trọng Quỳnh/i.test(txt)) {
+      } else if (!isInsideTable(p) && /Hoàng Trọng Quỳnh/i.test(txt) && (meta.contractorCommander.trim() || meta.contractorCommanderRole.trim())) {
         const name = meta.contractorCommander.trim() || '........................';
         const role = meta.contractorCommanderRole.trim() || '........................';
         setParagraphText(doc, p, `+ Ông/Bà: ${name}\tChức vụ: ${role}`);
-      } else if (/^\+\s*Ông:.*Chức vụ:/i.test(trimmed) && (meta.contractorTech2.trim() || meta.contractorTech2Role.trim())) {
+      } else if (!isInsideTable(p) && /^\+\s*Ông:.*Chức vụ:/i.test(trimmed) && (meta.contractorTech2.trim() || meta.contractorTech2Role.trim())) {
         const name = meta.contractorTech2.trim() || '........................';
         const role = meta.contractorTech2Role.trim() || '........................';
         setParagraphText(doc, p, `+ Ông/Bà: ${name}\tChức vụ: ${role}`);
@@ -758,11 +791,24 @@ export async function generatePhieuAndBbntWordDocx(
       replaceTextInNode(doc, wrapper, 'Nguyễn Đức Đạt', meta.coordPerson2.trim());
     }
 
+    // Dùng pageBreakBefore ở đoạn đầu của bộ thứ 2 trở đi để tránh trang trắng xen kẽ
+    if (idx > 0) {
+      const firstP = wrapper.getElementsByTagNameNS(W_NS, 'p')[0];
+      if (firstP) {
+        let pPr = firstP.getElementsByTagNameNS(W_NS, 'pPr')[0];
+        if (!pPr) {
+          pPr = doc.createElementNS(W_NS, 'w:pPr');
+          firstP.insertBefore(pPr, firstP.firstChild);
+        }
+        if (!pPr.getElementsByTagNameNS(W_NS, 'pageBreakBefore')[0]) {
+          const pbb = doc.createElementNS(W_NS, 'w:pageBreakBefore');
+          pPr.appendChild(pbb);
+        }
+      }
+    }
+
     for (const ch of Array.from(wrapper.childNodes)) {
       body.appendChild(ch);
-    }
-    if (idx < validRows.length - 1) {
-      body.appendChild(createPageBreakParagraph(doc));
     }
   });
 
