@@ -736,8 +736,8 @@ export function BienBanDesignerView({ notify }: Props) {
               key={card.id}
               type="button"
               onClick={() => {
-                if (card.ready && (card.id === 'danh_muc_dt' || card.id === 'nhat_ky_thi_cong' || card.id === 'tron_bien_ban_word')) {
-                  setActiveTool(card.id);
+                if (card.ready) {
+                  setActiveTool(card.id as DesignerToolId);
                 } else {
                   notify(`Mục "${card.title}" đã được tạo khung chờ — gửi file mẫu cho trợ lý để kích hoạt nhé!`, 'info');
                 }
