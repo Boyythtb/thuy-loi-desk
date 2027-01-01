@@ -226,6 +226,67 @@ function registerIpcHandlers() {
     diskCleaner.scanLargeFiles(driveLetter, minMB)
   );
 
+  ipcMain.handle('cad-extract-info', async (_event, { fileName, base64Data }) => {
+    const os = require('os');
+    const { execFile } = require('child_process');
+    const ext = path.extname(String(fileName || '')).toLowerCase();
+    const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const tmpIn = path.join(os.tmpdir(), `tl_cad_in_${stamp}${ext || '.dwg'}`);
+    const tmpOut = path.join(os.tmpdir(), `tl_cad_out_${stamp}.dxf`);
+    try {
+      const buf = Buffer.from(String(base64Data || ''), 'base64');
+      fs.writeFileSync(tmpIn, buf);
+
+      let dxfPath = tmpIn;
+      if (ext === '.dwg') {
+        const cand1 = path.join(app.getPath('userData'), 'engine-runtime', 'libredwg', 'dwg2dxf.exe');
+        const cand2 = path.join(__dirname, '..', 'build', 'libredwg', 'dwg2dxf.exe');
+        const dwg2dxf = fs.existsSync(cand1) ? cand1 : fs.existsSync(cand2) ? cand2 : null;
+        if (!dwg2dxf) {
+          return { ok: false, error: 'Chưa có LibreDWG (dwg2dxf.exe) để đọc file .DWG.' };
+        }
+        await new Promise((resolve, reject) => {
+          execFile(
+            dwg2dxf,
+            ['-y', '-o', tmpOut, tmpIn],
+            { cwd: path.dirname(dwg2dxf), timeout: 30000, windowsHide: true },
+            (err) => (err ? reject(err) : resolve())
+          );
+        });
+        if (!fs.existsSync(tmpOut)) {
+          return { ok: false, error: 'Không chuyển đổi được file .DWG sang .DXF để đọc chữ.' };
+        }
+        dxfPath = tmpOut;
+      }
+
+      const raw = fs.readFileSync(dxfPath, 'utf-8');
+      const lines = raw.split(/\r?\n/);
+      const texts = [];
+      let inTextEntity = false;
+      for (let i = 0; i + 1 < lines.length; i += 2) {
+        const code = lines[i].trim();
+        const val = lines[i + 1].trim();
+        if (code === '0') {
+          inTextEntity = val === 'TEXT' || val === 'MTEXT' || val === 'ATTRIB';
+        } else if (inTextEntity && (code === '1' || code === '3')) {
+          const cleaned = val
+            .replace(/\\[A-Za-z][^;]*;/g, ' ')
+            .replace(/\\P/g, ' ')
+            .replace(/[{}]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (cleaned) texts.push(cleaned);
+        }
+      }
+      return { ok: true, texts };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    } finally {
+      try { if (fs.existsSync(tmpIn)) fs.unlinkSync(tmpIn); } catch {}
+      try { if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut); } catch {}
+    }
+  });
+
   ipcMain.handle('app-get-version', async () => app.getVersion());
   ipcMain.handle('updater-check', async () => {
     if (!app.isPackaged) {

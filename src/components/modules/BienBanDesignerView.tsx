@@ -16,9 +16,13 @@ import {
 } from 'lucide-react';
 import {
   exportDanhMucWorkbook,
+  extractDrawingMetadata,
   generateDanhMucAndNhatKy,
   parseDtWorkbook,
+  parseDxfTextInBrowser,
+  parsePdfDrawingText,
   type DanhMucRow,
+  type DrawingExtractedInfo,
   type NhatKyRow,
   type ParsedDtSummary,
   type ProjectKind,
@@ -104,6 +108,8 @@ export function BienBanDesignerView({ notify }: Props) {
   const [projectKind, setProjectKind] = useState<ProjectKind>('de');
   const [dtFileName, setDtFileName] = useState('');
   const [cadFileName, setCadFileName] = useState('');
+  const [cadParsing, setCadParsing] = useState(false);
+  const [cadInfo, setCadInfo] = useState<DrawingExtractedInfo | null>(null);
   const [parsedDt, setParsedDt] = useState<ParsedDtSummary | null>(null);
 
   const [projectName, setProjectName] = useState('');
@@ -155,10 +161,65 @@ export function BienBanDesignerView({ notify }: Props) {
     }
   };
 
-  const handleCadUpload = (file: File | null | undefined) => {
+  const handleCadUpload = async (file: File | null | undefined) => {
     if (!file) return;
     setCadFileName(file.name);
-    notify(`Đã gắn bản vẽ ${file.name}. Bạn có thể kiểm tra lại chiều cao đắp & phân đoạn cọc bên dưới.`, 'info');
+    setCadParsing(true);
+    setCadInfo(null);
+    try {
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      const buf = await file.arrayBuffer();
+      let texts: string[] = [];
+
+      if (ext === 'dwg' || ext === 'dxf') {
+        if (window.thuyLoiDesktop?.extractCadInfo) {
+          const bytes = new Uint8Array(buf);
+          let binary = '';
+          const chunk = 0x8000;
+          for (let i = 0; i < bytes.length; i += chunk) {
+            binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+          }
+          const res = await window.thuyLoiDesktop.extractCadInfo({
+            fileName: file.name,
+            base64Data: btoa(binary),
+          });
+          if (!res.ok) {
+            notify(res.error || 'Không đọc được chữ từ file CAD.', 'warning');
+          } else {
+            texts = res.texts || [];
+          }
+        } else if (ext === 'dxf') {
+          texts = parseDxfTextInBrowser(new TextDecoder('utf-8').decode(buf));
+        } else {
+          notify('File .DWG cần chạy trên bản cài đặt ThủyLợi Desk (có LibreDWG) để đọc tự động.', 'info');
+        }
+      } else if (ext === 'pdf') {
+        texts = await parsePdfDrawingText(buf);
+      }
+
+      const info = extractDrawingMetadata(texts, file.name);
+      setCadInfo(info);
+      if (info.suggestedLocation) setLocationDefault(info.suggestedLocation);
+      if (info.suggestedSegments) setSegmentsText(info.suggestedSegments);
+      if (info.estimatedEarthHeightM !== null) setEarthHeightM(info.estimatedEarthHeightM);
+
+      if (info.stations.length > 0 || info.kmMarkers.length > 0 || info.estimatedEarthHeightM !== null) {
+        notify(
+          `Đã đọc bản vẽ ${file.name}: ${info.stations.length} cọc CN, ${info.kmMarkers.length} mốc Km${
+            info.estimatedEarthHeightM ? `, H đắp ~${info.estimatedEarthHeightM}m` : ''
+          }.`,
+          'success'
+        );
+      } else if (ext === 'pdf' && texts.length === 0) {
+        notify(`File PDF ${file.name} là bản scan ảnh (không có lớp chữ), bạn tự điền lý trình & chiều cao đắp bên dưới nhé.`, 'info');
+      } else {
+        notify(`Đã đọc bản vẽ ${file.name} (${texts.length} đoạn chữ).`, 'info');
+      }
+    } catch (err) {
+      notify(`Lỗi đọc bản vẽ: ${err instanceof Error ? err.message : String(err)}`, 'warning');
+    } finally {
+      setCadParsing(false);
+    }
   };
 
   const toggleRainDate = (iso: string) => {
@@ -424,6 +485,23 @@ export function BienBanDesignerView({ notify }: Props) {
               <span>• {parsedDt.works.length} đầu việc có khối lượng</span>
               <span>• Đã loại {parsedDt.skippedZeroCount} mục KL = 0</span>
               <span>• {parsedDt.materials.length} vật tư & {parsedDt.machines.length} máy</span>
+            </div>
+          )}
+
+          {cadParsing && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs text-sky-900">
+              Đang đọc chữ, hệ cọc & cao độ từ bản vẽ...
+            </div>
+          )}
+
+          {cadInfo && !cadParsing && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-xs text-sky-950 flex flex-wrap items-center gap-3">
+              <span className="font-bold">Bản vẽ ({cadInfo.textCount} text):</span>
+              <span>• {cadInfo.stations.length} cọc CN</span>
+              <span>• {cadInfo.kmMarkers.length} mốc Km</span>
+              {cadInfo.estimatedEarthHeightM !== null && (
+                <span>• Ước tính H đắp ~ {cadInfo.estimatedEarthHeightM} m</span>
+              )}
             </div>
           )}
         </div>

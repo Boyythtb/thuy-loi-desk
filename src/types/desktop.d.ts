@@ -124,6 +124,7 @@ export interface ThuyLoiDesktopAPI {
   pickFiles: (filters?: { name: string; extensions: string[] }[]) => Promise<NativeFileEntry[]>;
   pickFolder: () => Promise<string | null>;
   convert: (payload: NativeConvertPayload) => Promise<NativeConvertResult>;
+  extractCadInfo?: (payload: { fileName: string; base64Data: string }) => Promise<{ ok: boolean; texts?: string[]; error?: string }>;
   probeEngines: () => Promise<NativeProbeResult>;
   showInFolder: (targetPath: string) => Promise<boolean>;
   wifiStart: (saveDir?: string) => Promise<WifiShareStatus>;

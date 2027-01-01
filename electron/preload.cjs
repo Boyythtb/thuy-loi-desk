@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('thuyLoiDesktop', {
   pickFiles: (filters) => ipcRenderer.invoke('native-pick-files', filters),
   pickFolder: () => ipcRenderer.invoke('native-pick-folder'),
   convert: (payload) => ipcRenderer.invoke('native-convert', payload),
+  extractCadInfo: (payload) => ipcRenderer.invoke('cad-extract-info', payload),
   probeEngines: () => ipcRenderer.invoke('native-probe-engines'),
   showInFolder: (targetPath) => ipcRenderer.invoke('native-show-in-folder', targetPath),
   wifiStart: (saveDir) => ipcRenderer.invoke('wifi-start', saveDir),

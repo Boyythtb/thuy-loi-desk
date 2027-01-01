@@ -928,3 +928,117 @@ export function exportDanhMucWorkbook(
   const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   return new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
+
+export interface DrawingExtractedInfo {
+  stations: string[];
+  kmMarkers: string[];
+  suggestedLocation: string;
+  suggestedSegments: string;
+  estimatedEarthHeightM: number | null;
+  textCount: number;
+}
+
+export function extractDrawingMetadata(texts: string[], fileName = ''): DrawingExtractedInfo {
+  const joined = `${fileName} ${texts.join(' ')}`;
+
+  // 1. Tìm cọc CN (CN1A, CN2, ..., CN44)
+  const cnMatches = joined.match(/\bCN\d+[A-Z]?\b/gi) || [];
+  const cnMap = new Map<string, number>();
+  for (const raw of cnMatches) {
+    const up = raw.toUpperCase();
+    const numMatch = up.match(/^CN(\d+)/);
+    const num = numMatch ? Number(numMatch[1]) : 9999;
+    if (!cnMap.has(up)) cnMap.set(up, num);
+  }
+  const stations = Array.from(cnMap.entries())
+    .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+    .map(([name]) => name);
+
+  // 2. Tìm lý trình Km (K2+300, K26+650, K27+700...)
+  const kmMatches = joined.match(/\bK{1,2}\d+\+\d+(?:\.\d+)?\b/gi) || [];
+  const kmMarkers = Array.from(new Set(kmMatches.map((k) => k.toUpperCase().replace(/^KK/, 'K'))));
+
+  // 3. Gợi ý vị trí & phân đoạn
+  let suggestedLocation = '';
+  let suggestedSegments = '';
+  if (stations.length >= 2) {
+    suggestedLocation = `Từ ${stations[0]} đến ${stations[stations.length - 1]}`;
+    if (stations.length >= 6) {
+      const bucketCount = Math.min(5, Math.max(3, Math.floor(stations.length / 8)));
+      const segs: string[] = [];
+      for (let i = 0; i < bucketCount; i++) {
+        const sIdx = Math.floor((i * (stations.length - 1)) / bucketCount);
+        const eIdx = Math.floor(((i + 1) * (stations.length - 1)) / bucketCount);
+        if (eIdx > sIdx) segs.push(`${stations[sIdx]}-${stations[eIdx]}`);
+      }
+      suggestedSegments = segs.join(', ');
+    }
+  } else if (kmMarkers.length >= 2) {
+    suggestedLocation = `Đoạn ${kmMarkers[0]} - ${kmMarkers[kmMarkers.length - 1]}`;
+  } else if (kmMarkers.length === 1) {
+    suggestedLocation = `Tại lý trình ${kmMarkers[0]}`;
+  }
+
+  // 4. Ước tính chiều cao đắp từ cao độ (+3.40 .. +6.20)
+  const elevMatches = joined.match(/(?:\(\s*\+|\+)\s*(\d{1,2}\.\d{2})\b/g) || [];
+  const elevs = elevMatches
+    .map((m) => Number(m.replace(/[^\d.]/g, '')))
+    .filter((n) => Number.isFinite(n) && n >= 0.5 && n <= 15);
+  let estimatedEarthHeightM: number | null = null;
+  if (elevs.length >= 2) {
+    const sorted = Array.from(new Set(elevs)).sort((a, b) => a - b);
+    const diff = sorted[sorted.length - 1] - sorted[0];
+    if (diff >= 0.6 && diff <= 8.0) {
+      estimatedEarthHeightM = Number(diff.toFixed(2));
+    }
+  }
+
+  return {
+    stations,
+    kmMarkers,
+    suggestedLocation,
+    suggestedSegments,
+    estimatedEarthHeightM,
+    textCount: texts.length,
+  };
+}
+
+export function parseDxfTextInBrowser(raw: string): string[] {
+  const lines = raw.split(/\r?\n/);
+  const texts: string[] = [];
+  let inTextEntity = false;
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    const code = lines[i].trim();
+    const val = lines[i + 1].trim();
+    if (code === '0') {
+      inTextEntity = val === 'TEXT' || val === 'MTEXT' || val === 'ATTRIB';
+    } else if (inTextEntity && (code === '1' || code === '3')) {
+      const cleaned = val
+        .replace(/\\[A-Za-z][^;]*;/g, ' ')
+        .replace(/\\P/g, ' ')
+        .replace(/[{}]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (cleaned) texts.push(cleaned);
+    }
+  }
+  return texts;
+}
+
+export async function parsePdfDrawingText(buffer: ArrayBuffer): Promise<string[]> {
+  const pdfjs = await import('pdfjs-dist');
+  const doc = await pdfjs.getDocument({ data: buffer }).promise;
+  const maxPages = Math.min(doc.numPages, 15);
+  const texts: string[] = [];
+  for (let p = 1; p <= maxPages; p++) {
+    const page = await doc.getPage(p);
+    const content = await page.getTextContent();
+    const pageStr = content.items
+      .map((it) => ('str' in it ? String(it.str) : ''))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (pageStr) texts.push(pageStr);
+  }
+  return texts;
+}
