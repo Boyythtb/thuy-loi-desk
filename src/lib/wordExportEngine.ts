@@ -244,6 +244,42 @@ function createPageBreakParagraph(doc: Document): Element {
   return p;
 }
 
+function setParagraphWithCheckboxes(doc: Document, p: Element, newText: string) {
+  const firstRun = p.getElementsByTagNameNS(W_NS, 'r')[0];
+  const rPrTemplate = firstRun ? firstRun.getElementsByTagNameNS(W_NS, 'rPr')[0] : null;
+  const pPr = p.getElementsByTagNameNS(W_NS, 'pPr')[0];
+
+  while (p.firstChild) p.removeChild(p.firstChild);
+  if (pPr) p.appendChild(pPr);
+
+  const parts = newText.split(/([☑□])/g).filter((x) => x.length > 0);
+  for (const part of parts) {
+    const r = doc.createElementNS(W_NS, 'w:r');
+    if (part === '☑' || part === '□') {
+      const rPr = doc.createElementNS(W_NS, 'w:rPr');
+      const sz = doc.createElementNS(W_NS, 'w:sz');
+      sz.setAttribute('w:val', '26');
+      const szCs = doc.createElementNS(W_NS, 'w:szCs');
+      szCs.setAttribute('w:val', '26');
+      rPr.appendChild(sz);
+      rPr.appendChild(szCs);
+      r.appendChild(rPr);
+
+      const sym = doc.createElementNS(W_NS, 'w:sym');
+      sym.setAttribute('w:font', 'Wingdings');
+      sym.setAttribute('w:char', part === '☑' ? 'F0FE' : 'F0A8');
+      r.appendChild(sym);
+    } else {
+      if (rPrTemplate) r.appendChild(rPrTemplate.cloneNode(true));
+      const t = doc.createElementNS(W_NS, 'w:t');
+      t.setAttribute('xml:space', 'preserve');
+      t.textContent = part;
+      r.appendChild(t);
+    }
+    p.appendChild(r);
+  }
+}
+
 function replaceTextInNode(doc: Document, root: Element, findStr: string, replaceStr: string): boolean {
   if (!findStr) return false;
   const paras = Array.from(root.getElementsByTagNameNS(W_NS, 'p'));
@@ -303,16 +339,12 @@ export async function generateNhatKyWordDocx(
         );
       } else if (/Thời tiết:/i.test(txt)) {
         if (row.isRain) {
-          setParagraphText(doc, p, '- Thời tiết: (□ nắng, ☑ mưa, □ mưa nhỏ, □ không mưa)');
+          setParagraphWithCheckboxes(doc, p, '- Thời tiết: (□ nắng, ☑ mưa, □ mưa nhỏ, □ không mưa)');
         } else {
-          setParagraphText(doc, p, '- Thời tiết: (☑ nắng, □ mưa, □ mưa nhỏ, ☑ không mưa)');
+          setParagraphWithCheckboxes(doc, p, '- Thời tiết: (☑ nắng, □ mưa, □ mưa nhỏ, ☑ không mưa)');
         }
       } else if (/Thời gian thi công:/i.test(txt)) {
-        if (row.isRain) {
-          setParagraphText(doc, p, '- Thời gian thi công: Nghỉ thi công do trời mưa.');
-        } else {
-          setParagraphText(doc, p, '- Thời gian thi công: (Bắt đầu từ: 07 giờ 00 phút . Kết thúc: 17 giờ 00 phút).');
-        }
+        // Giữ nguyên dòng mẫu "- Thời gian thi công: ( Bắt đầu từ:......giờ......phút . Kết thúc.......giờ.......phút)." — không tự điền giờ
       } else if (/Nhân lực,\s*máy móc,\s*vật liệu đảm bảo/i.test(txt)) {
         if (row.isRain) {
           setParagraphText(doc, p, 'Tạm nghỉ thi công do thời tiết mưa, bảo quản vật tư và thiết bị tại công trường.');
@@ -334,9 +366,10 @@ export async function generateNhatKyWordDocx(
         .split(/\r?\n/)
         .map((l) => l.trim())
         .filter(Boolean);
-      const formattedLines = workLines.map((ln) =>
-        row.viTri && !ln.includes(row.viTri) && !row.isRain ? `${ln} (${row.viTri})` : ln
-      );
+      const formattedLines = workLines.map((ln) => {
+        if (!row.viTri || row.isRain || ln.includes(row.viTri)) return ln;
+        return `${ln.replace(/[.。]+$/, '')}: ${row.viTri}`;
+      });
       const finalLines = formattedLines.length > 0 ? formattedLines : [row.tenCongViec];
 
       // Điền vào các slot có sẵn; slot dư thì giữ nguyên đoạn trống để bảo toàn khoảng cách trang
@@ -360,17 +393,18 @@ export async function generateNhatKyWordDocx(
       }
     }
 
-    // Tick ATLĐ nếu ngày làm việc
-    if (!row.isRain) {
-      const cells = Array.from(wrapper.getElementsByTagNameNS(W_NS, 'tc'));
-      for (let i = 0; i < cells.length; i++) {
-        const t = getParagraphText(cells[i]).trim();
-        if ((t === '□ ;' || t === '□') && i > 0) {
-          const prev = getParagraphText(cells[i - 1]).trim();
-          if (/^(Đầy đủ|Có)$/i.test(prev)) {
-            const pCell = cells[i].getElementsByTagNameNS(W_NS, 'p')[0];
-            if (pCell) setParagraphText(doc, pCell, t.replace('□', '☑'));
-          }
+    // Tick ATLĐ nếu ngày làm việc (dùng cùng cỡ Wingdings cho cả ô đánh dấu & không đánh dấu)
+    const cells = Array.from(wrapper.getElementsByTagNameNS(W_NS, 'tc'));
+    for (let i = 0; i < cells.length; i++) {
+      const t = getParagraphText(cells[i]).trim();
+      if (t === '□ ;' || t === '□') {
+        const pCell = cells[i].getElementsByTagNameNS(W_NS, 'p')[0];
+        if (!pCell) continue;
+        const prev = i > 0 ? getParagraphText(cells[i - 1]).trim() : '';
+        if (!row.isRain && /^(Đầy đủ|Có)$/i.test(prev)) {
+          setParagraphWithCheckboxes(doc, pCell, t.replace('□', '☑'));
+        } else {
+          setParagraphWithCheckboxes(doc, pCell, t);
         }
       }
     }
