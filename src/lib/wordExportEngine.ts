@@ -85,7 +85,15 @@ export function parseDanhMucExcel(buffer: ArrayBuffer): {
   const bbSheetName = wb.SheetNames.find((n) => /list\s*bien\s*ban/i.test(n)) || wb.SheetNames[0];
   if (bbSheetName && wb.Sheets[bbSheetName]) {
     const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[bbSheetName], { header: 1, defval: '' });
-    const hdr = (rows[0] || []).map((c) => cleanStr(c).replace(/\s+/g, ' ').toLowerCase());
+    let hdrIdx = 0;
+    for (let rIdx = 0; rIdx < Math.min(8, rows.length); rIdx++) {
+      const joined = (rows[rIdx] || []).map((c) => cleanStr(c).toLowerCase()).join(' ');
+      if (/tên công việc|ten cong viec/.test(joined)) {
+        hdrIdx = rIdx;
+        break;
+      }
+    }
+    const hdr = (rows[hdrIdx] || []).map((c) => cleanStr(c).replace(/\s+/g, ' ').toLowerCase());
     const cTen = findCol(hdr, /tên công việc|ten cong viec/i, 1);
     const hasViTri = hdr.some((h) => /vị trí|lý trình|vi tri/i.test(h));
     const cViTri = hasViTri ? findCol(hdr, /vị trí|lý trình|vi tri/i, 2) : -1;
@@ -111,7 +119,7 @@ function formatExcelDateCell(v: unknown): string {
   return cleanStr(v);
 }
 
-    for (let i = 1; i < rows.length; i++) {
+    for (let i = hdrIdx + 1; i < rows.length; i++) {
       const r = rows[i] || [];
       const ten = cleanStr(r[cTen]);
       if (!ten) continue;

@@ -122,6 +122,51 @@ function cleanText(v: unknown): string {
   return String(v ?? '').replace(/\s+/g, ' ').trim();
 }
 
+export function mergeParsedDtSummaries(summaries: ParsedDtSummary[]): ParsedDtSummary {
+  const valid = summaries.filter((s) => s.works.length > 0);
+  if (valid.length === 0) {
+    return { software: 'unknown', projectName: '', works: [], materials: [], machines: [], skippedZeroCount: 0 };
+  }
+  if (valid.length === 1) return valid[0];
+
+  const matMap = new Map<string, ParsedMaterialItem>();
+  const macMap = new Map<string, ParsedMaterialItem>();
+  const addItems = (map: Map<string, ParsedMaterialItem>, items: ParsedMaterialItem[]) => {
+    for (const it of items) {
+      const key = `${(it.code || '').toLowerCase()}::${it.name.toLowerCase()}::${it.unit.toLowerCase()}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.volume = Number((existing.volume + it.volume).toFixed(4));
+      } else {
+        map.set(key, { ...it });
+      }
+    }
+  };
+
+  const works: ParsedWorkItem[] = [];
+  let skippedZeroCount = 0;
+  let software: ParsedDtSummary['software'] = 'unknown';
+  let projectName = '';
+
+  for (const s of valid) {
+    if (software === 'unknown' && s.software !== 'unknown') software = s.software;
+    if (!projectName && s.projectName) projectName = s.projectName;
+    works.push(...s.works);
+    skippedZeroCount += s.skippedZeroCount;
+    addItems(matMap, s.materials);
+    addItems(macMap, s.machines);
+  }
+
+  return {
+    software,
+    projectName,
+    works,
+    materials: Array.from(matMap.values()),
+    machines: Array.from(macMap.values()),
+    skippedZeroCount,
+  };
+}
+
 export function parseDtWorkbook(buffer: ArrayBuffer): ParsedDtSummary {
   const wb = XLSX.read(buffer, { type: 'array' });
   const names = wb.SheetNames;

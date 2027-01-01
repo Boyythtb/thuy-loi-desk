@@ -18,6 +18,7 @@ import {
   exportDanhMucWorkbook,
   extractDrawingMetadata,
   generateDanhMucAndNhatKy,
+  mergeParsedDtSummaries,
   parseDtWorkbook,
   parseDxfTextInBrowser,
   parsePdfDrawingText,
@@ -107,6 +108,7 @@ export function BienBanDesignerView({ notify }: Props) {
 
   // State cho công cụ Tạo Danh mục từ DT + Bản vẽ
   const [projectKind, setProjectKind] = useState<ProjectKind>('de');
+  const [dtEntries, setDtEntries] = useState<{ fileName: string; summary: ParsedDtSummary }[]>([]);
   const [dtFileName, setDtFileName] = useState('');
   const [cadFileName, setCadFileName] = useState('');
   const [cadParsing, setCadParsing] = useState(false);
@@ -199,12 +201,40 @@ export function BienBanDesignerView({ notify }: Props) {
       if (!m) return null;
       return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
     };
-    const hasStartEnd = bb.some((r) => Boolean(parseToIso(r.ngayBatDau) && parseToIso(r.ngayKetThuc)));
-    if (!hasStartEnd) {
+    const partsToVn = (d: number | '', m: number | '', y: number | ''): string => {
+      const dn = Number(d);
+      const mn = Number(m);
+      const yn = Number(y);
+      if (!dn || !mn || !yn) return '';
+      return `${String(dn).padStart(2, '0')}/${String(mn).padStart(2, '0')}/${yn}`;
+    };
+
+    const hadExplicitStartEnd = bb.some((r) => Boolean(parseToIso(r.ngayBatDau) && parseToIso(r.ngayKetThuc)));
+    // Nếu file Excel chỉ có List bien ban (chưa có sheet Nhật ký hoặc chưa có cột Ngày bắt đầu/kết thúc), tự suy ngày từ Ngày NT / Ngày YC
+    const filledBB: DanhMucRow[] = bb.map((r) => {
+      const ntVn = partsToVn(r.ngayNT, r.thangNT, r.namNT);
+      const ycVn = partsToVn(r.ngayYC, r.thangYC, r.namYC);
+      const endStr = parseToIso(r.ngayKetThuc) ? r.ngayKetThuc : ntVn;
+      let startStr = parseToIso(r.ngayBatDau) ? r.ngayBatDau : '';
+      if (!startStr) {
+        const isoYc = parseToIso(ycVn);
+        const isoEnd = parseToIso(endStr);
+        startStr = isoYc && isoEnd && isoYc <= isoEnd ? ycVn : endStr;
+      }
+      return {
+        ...r,
+        ngayBatDau: startStr || r.ngayBatDau,
+        ngayKetThuc: endStr || r.ngayKetThuc,
+      };
+    });
+
+    const needSynthNhatKy = nk.length === 0 && filledBB.length > 0;
+    if (!hadExplicitStartEnd && !needSynthNhatKy) {
       return { bb, nk, lm: [], didAutoSync: false };
     }
+
     const allIsos: string[] = [];
-    for (const r of bb) {
+    for (const r of filledBB) {
       const s = parseToIso(r.ngayBatDau);
       const e = parseToIso(r.ngayKetThuc);
       if (s) allIsos.push(s);
@@ -213,6 +243,9 @@ export function BienBanDesignerView({ notify }: Props) {
     for (const d of nk) {
       allIsos.push(`${d.namNT}-${String(d.thangNT).padStart(2, '0')}-${String(d.ngayNT).padStart(2, '0')}`);
     }
+    if (allIsos.length === 0) {
+      return { bb, nk, lm: [], didAutoSync: false };
+    }
     allIsos.sort();
     const minIso = allIsos[0] || startDate;
     const maxIso = allIsos[allIsos.length - 1] || endDate;
@@ -220,7 +253,7 @@ export function BienBanDesignerView({ notify }: Props) {
       .filter((d) => d.isRain)
       .map((d) => `${d.namNT}-${String(d.thangNT).padStart(2, '0')}-${String(d.ngayNT).padStart(2, '0')}`);
 
-    const synced = syncNhatKyAndLayMauFromList(bb, minIso, maxIso, rainIsos, fallbackLoc);
+    const synced = syncNhatKyAndLayMauFromList(filledBB, minIso, maxIso, rainIsos, fallbackLoc);
     return { bb: synced.listBienBan, nk: synced.nhatKy, lm: synced.layMau, didAutoSync: true };
   };
 
@@ -326,38 +359,70 @@ export function BienBanDesignerView({ notify }: Props) {
 
   const allRangeDays = useMemo(() => enumerateDays(startDate, endDate), [startDate, endDate]);
 
-  const handleDtUpload = async (file: File | null | undefined) => {
-    if (!file) return;
-    try {
-      const buf = await file.arrayBuffer();
-      const summary = parseDtWorkbook(buf);
-      if (summary.works.length === 0) {
-        notify('Không đọc được đầu việc có khối lượng > 0 từ file Dự toán này. Hãy kiểm tra đúng file Eta hoặc GXD.', 'warning');
-        return;
-      }
-      setDtFileName(file.name);
-      setParsedDt(summary);
-      setProjectName(summary.projectName);
-      // Tự gợi ý loại công trình theo từ khóa trong tên dự án / công tác
-      const worksJoined = summary.works.map((w) => w.name).join(' ');
-      if (/kè\b|rồng.*đá|đá gieo|tấm lát mái/i.test(summary.projectName + ' ' + worksJoined) && !/đê hữu|đê tả/i.test(worksJoined)) {
-        setProjectKind('ke');
-      } else if (/san lấp|phên nứa|đắp cát/i.test(summary.projectName + ' ' + worksJoined) && !/đê hữu|đê tả|BTNC/i.test(summary.projectName)) {
-        setProjectKind('san_lap');
-      } else if (/kfv|sikadur|khoan lỗ.*cắm thép|gờ chắn bánh/i.test(summary.projectName + ' ' + worksJoined)) {
-        setProjectKind('de_kfv');
-      } else if (/cống|đập|trạm bơm/i.test(summary.projectName)) {
-        setProjectKind('cong');
-      } else if (/điếm|nhà|trụ sở/i.test(summary.projectName)) {
-        setProjectKind('diem');
-      } else if (/đê|mặt đường|BTNC/i.test(summary.projectName)) {
-        setProjectKind('de');
-      }
+  const applyMergedDtEntries = (entries: { fileName: string; summary: ParsedDtSummary }[]) => {
+    setDtEntries(entries);
+    if (entries.length === 0) {
+      setDtFileName('');
+      setParsedDt(null);
       setListBienBan([]);
       setNhatKy([]);
       setLayMau([]);
       setStats(null);
-      notify(`Đã đọc ${summary.works.length} công tác có khối lượng (bỏ ${summary.skippedZeroCount} mục KL=0).`, 'success');
+      return;
+    }
+    const merged = mergeParsedDtSummaries(entries.map((e) => e.summary));
+    setDtFileName(
+      entries.length === 1
+        ? entries[0].fileName
+        : `${entries.length} file DT (${entries.map((e) => e.fileName).join(', ')})`
+    );
+    setParsedDt(merged);
+    if (!projectName || entries.length === 1) {
+      setProjectName(merged.projectName);
+    }
+    const worksJoined = merged.works.map((w) => w.name).join(' ');
+    if (/kè\b|rồng.*đá|đá gieo|tấm lát mái/i.test(merged.projectName + ' ' + worksJoined) && !/đê hữu|đê tả/i.test(worksJoined)) {
+      setProjectKind('ke');
+    } else if (/san lấp|phên nứa|đắp cát/i.test(merged.projectName + ' ' + worksJoined) && !/đê hữu|đê tả|BTNC/i.test(merged.projectName)) {
+      setProjectKind('san_lap');
+    } else if (/kfv|sikadur|khoan lỗ.*cắm thép|gờ chắn bánh/i.test(merged.projectName + ' ' + worksJoined)) {
+      setProjectKind('de_kfv');
+    } else if (/cống|đập|trạm bơm/i.test(merged.projectName)) {
+      setProjectKind('cong');
+    } else if (/điếm|nhà|trụ sở/i.test(merged.projectName)) {
+      setProjectKind('diem');
+    } else if (/đê|mặt đường|BTNC/i.test(merged.projectName)) {
+      setProjectKind('de');
+    }
+    setListBienBan([]);
+    setNhatKy([]);
+    setLayMau([]);
+    setStats(null);
+  };
+
+  const handleDtUpload = async (files: FileList | File[] | null | undefined, append = false) => {
+    const list = files ? Array.from(files) : [];
+    if (list.length === 0) return;
+    try {
+      const nextNew: { fileName: string; summary: ParsedDtSummary }[] = [];
+      for (const file of list) {
+        const buf = await file.arrayBuffer();
+        const summary = parseDtWorkbook(buf);
+        if (summary.works.length > 0) {
+          nextNew.push({ fileName: file.name, summary });
+        }
+      }
+      if (nextNew.length === 0) {
+        notify('Không đọc được đầu việc có khối lượng > 0 từ các file Dự toán này. Hãy kiểm tra đúng file Eta hoặc GXD.', 'warning');
+        return;
+      }
+      const combined = append ? [...dtEntries, ...nextNew] : nextNew;
+      applyMergedDtEntries(combined);
+      const merged = mergeParsedDtSummaries(combined.map((e) => e.summary));
+      notify(
+        `Đã nạp ${combined.length} file DT (${merged.works.length} công tác có khối lượng, bỏ ${merged.skippedZeroCount} mục KL=0).`,
+        'success'
+      );
     } catch (err) {
       notify(`Lỗi đọc file Dự toán: ${err instanceof Error ? err.message : String(err)}`, 'warning');
     }
@@ -1096,14 +1161,18 @@ export function BienBanDesignerView({ notify }: Props) {
             <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/40 p-4 text-center hover:bg-emerald-50 cursor-pointer">
               <Upload className="h-6 w-6 text-emerald-600" />
               <span className="mt-2 text-sm font-semibold text-slate-800">
-                {dtFileName ? dtFileName : 'Chọn file Dự toán (.xlsx, .xlsm, .xls)'}
+                {dtFileName ? dtFileName : 'Chọn 1 hoặc nhiều file Dự toán (.xlsx, .xlsm, .xls)'}
               </span>
-              <span className="mt-1 text-xs text-slate-500">Hỗ trợ Dự toán Eta & GXD • Tự lọc bỏ mục KL = 0</span>
+              <span className="mt-1 text-xs text-slate-500">Hỗ trợ chọn nhiều file Dự toán Eta & GXD cùng lúc • Tự lọc KL = 0</span>
               <input
                 type="file"
                 accept=".xlsx,.xlsm,.xls"
+                multiple
                 className="hidden"
-                onChange={(e) => handleDtUpload(e.target.files?.[0])}
+                onChange={(e) => {
+                  handleDtUpload(e.target.files, false);
+                  e.target.value = '';
+                }}
               />
             </label>
 
@@ -1123,11 +1192,50 @@ export function BienBanDesignerView({ notify }: Props) {
           </div>
 
           {parsedDt && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-xs text-emerald-950 flex flex-wrap items-center gap-3">
-              <span className="font-bold">Chuẩn DT: {parsedDt.software.toUpperCase()}</span>
-              <span>• {parsedDt.works.length} đầu việc có khối lượng</span>
-              <span>• Đã loại {parsedDt.skippedZeroCount} mục KL = 0</span>
-              <span>• {parsedDt.materials.length} vật tư & {parsedDt.machines.length} máy</span>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-xs text-emerald-950 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-bold">Chuẩn DT: {parsedDt.software.toUpperCase()}</span>
+                  <span>• {dtEntries.length} file</span>
+                  <span>• {parsedDt.works.length} đầu việc có khối lượng</span>
+                  <span>• Đã loại {parsedDt.skippedZeroCount} mục KL = 0</span>
+                  <span>• {parsedDt.materials.length} vật tư & {parsedDt.machines.length} máy</span>
+                </div>
+                <label className="inline-flex items-center gap-1 rounded-lg border border-emerald-400 bg-white px-2.5 py-1 font-semibold text-emerald-700 hover:bg-emerald-50 cursor-pointer">
+                  <Plus className="h-3.5 w-3.5" />
+                  Thêm file DT
+                  <input
+                    type="file"
+                    accept=".xlsx,.xlsm,.xls"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      handleDtUpload(e.target.files, true);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+              {dtEntries.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {dtEntries.map((entry, idx) => (
+                    <span
+                      key={`${entry.fileName}-${idx}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                    >
+                      {entry.fileName} ({entry.summary.works.length} việc)
+                      <button
+                        type="button"
+                        onClick={() => applyMergedDtEntries(dtEntries.filter((_, i) => i !== idx))}
+                        className="text-rose-500 hover:text-rose-700 font-bold cursor-pointer"
+                        title="Bỏ file này"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
