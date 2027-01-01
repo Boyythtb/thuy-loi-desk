@@ -446,6 +446,217 @@ export function generateDanhMucAndNhatKy(
       noiDung: 'Công trình hoàn thành sạch sẽ, đủ điều kiện nghiệm thu bàn giao đưa vào sử dụng.',
       execText: 'Thu dọn vệ sinh, hoàn trả mặt bằng và nghiệm thu bàn giao công trình.',
     });
+  } else if (cfg.projectKind === 'cong') {
+    // FORM CỐNG / ĐẬP (11 CỘT CHUẨN MẪU 7, 8, 9)
+    templates.push({
+      ten: 'Giao vị trí công trình',
+      viTri: locMain,
+      rStart: 0,
+      rEnd: 0,
+      noiDung: 'Bàn giao mặt bằng, tim mốc công trình phù hợp yêu cầu của đồ án thiết kế thi công.',
+      execText: 'Giao vị trí công trình. Vận chuyển máy móc, thiết bị, vật liệu về công trường.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu máy móc, thiết bị trước khi đưa vào sử dụng',
+      viTri: 'Tại công trình',
+      rStart: 0.02,
+      rEnd: 0.03,
+      noiDung: `Máy móc, thiết bị đưa đến công trình phù hợp yêu cầu thiết kế (${machinesSummary}).`,
+      execText: 'Tập kết và kiểm tra máy móc, thiết bị phục vụ thi công.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu hệ thống an toàn giao thông & lán trại phục vụ thi công',
+      viTri: 'Tại công trình',
+      rStart: 0.03,
+      rEnd: 0.05,
+      noiDung: 'Hệ thống biển báo ATGT và lán trại thi công được lắp đặt chắc chắn, đảm bảo an toàn.',
+      execText: 'Lắp đặt hệ thống an toàn giao thông và làm lán trại phục vụ thi công.',
+    });
+
+    const vlCong = dt.materials.slice(0, 12).map((m) => m.name).join(', ') || 'Xi măng, cát vàng, đá 1x2, đá hộc, thép, đất đắp';
+    templates.push({
+      ten: `Nghiệm thu vật liệu đầu vào (${vlCong}) trước khi đưa vào sử dụng`,
+      viTri: 'Tại công trình',
+      rStart: 0.05,
+      rEnd: 0.09,
+      noiDung: 'Vật liệu đưa về công trình có đầy đủ chứng chỉ chất lượng, đúng chủng loại thiết kế.',
+      execText: 'Vận chuyển, tập kết vật liệu xây dựng và lấy mẫu thí nghiệm đầu vào.',
+    });
+
+    if (hasWork(dt.works, /khớp nối|PVC/i) || hasMat(dt.materials, /khớp nối|PVC/i)) {
+      templates.push({
+        ten: 'Nghiệm thu Khớp nối nhựa PVC trước khi đưa vào sử dụng',
+        viTri: 'Tại công trình',
+        rStart: 0.08,
+        rEnd: 0.1,
+        noiDung: 'Khớp nối nhựa PVC đảm bảo kích thước, chất lượng theo thiết kế được duyệt.',
+        execText: 'Tập kết và kiểm tra khớp nối nhựa PVC.',
+      });
+    }
+
+    if (hasWork(dt.works, /bãi đúc|tấm lát|cấu kiện/i)) {
+      templates.push({
+        ten: 'Nghiệm thu đắp cát/đất và láng nền bãi đúc cấu kiện',
+        viTri: 'Tại bãi đúc',
+        rStart: 0.08,
+        rEnd: 0.12,
+        noiDung: 'Mặt bằng bãi đúc bằng phẳng, sạch sẽ, đảm bảo điều kiện đúc cấu kiện và cọc.',
+        execText: 'Đắp cát lót và láng nền bãi đúc cấu kiện.',
+      });
+    }
+
+    if (hasWork(dt.works, /cừ|larsen|lasen|đê quây|đập tạm/i)) {
+      templates.push({
+        ten: 'Nghiệm thu đóng cọc cừ thép Larsen, gông cừ & đắp đê quây (đập tạm)',
+        viTri: 'Phía đồng & phía biển',
+        rStart: 0.1,
+        rEnd: 0.18,
+        noiDung: 'Cọc cừ đóng đúng cao độ, gông cừ chắc chắn; đê quây đắp đạt kích thước, ổn định chống thấm.',
+        execText: 'Đóng cọc cừ thép Larsen, gông cừ I160 và đắp đất đê quây (đập tạm).',
+      });
+    }
+
+    if (hasWork(dt.works, /phá dỡ|tháo dỡ/i)) {
+      templates.push({
+        ten: 'Nghiệm thu phá dỡ kết cấu cống cũ, tường chắn, mặt đê & vận chuyển phế thải ra bãi đổ',
+        viTri: locMain,
+        rStart: 0.17,
+        rEnd: 0.22,
+        noiDung: 'Kết cấu cũ đã được phá dỡ, vận chuyển ra bãi đổ đúng quy định.',
+        execText: 'Bơm hút nước hố móng, phá dỡ kết cấu cũ và vận chuyển phế thải ra bãi đổ.',
+      });
+    }
+
+    templates.push({
+      ten: 'Nghiệm thu đào đất hố móng công trình đến cao trình thiết kế',
+      viTri: 'Hố móng cống',
+      rStart: 0.21,
+      rEnd: 0.27,
+      noiDung: 'Hố móng đào đúng cao độ, kích thước, mái dốc và thoát nước hố móng đảm bảo kỹ thuật.',
+      execText: 'Đào đất hố móng công trình và bơm tiêu nước hố móng.',
+    });
+
+    if (hasWork(dt.works, /ép cọc|cọc btct|cọc bê tông|cọc dẫn/i)) {
+      templates.push({
+        ten: 'Nghiệm thu đúc cọc BTCT, làm sàn đạo & ép cọc thí nghiệm (nén tĩnh)',
+        viTri: 'Hố móng cống',
+        rStart: 0.26,
+        rEnd: 0.34,
+        noiDung: 'Cọc BTCT đạt cường độ; kết quả ép thử và nén tĩnh đạt tải trọng thiết kế.',
+        execText: 'Đúc cọc BTCT, làm sàn đạo và ép cọc thí nghiệm.',
+      });
+      templates.push({
+        ten: 'Nghiệm thu ép cọc BTCT đại trà & đập đầu cọc xử lý nền móng',
+        viTri: 'Hố móng cống',
+        rStart: 0.34,
+        rEnd: 0.42,
+        noiDung: 'Cọc đại trà ép đúng tim, đủ lực ép và độ sâu; đầu cọc xử lý đúng thiết kế.',
+        execText: 'Ép cọc BTCT đại trà, đập đầu cọc và đệm cát đầu cọc.',
+      });
+    } else if (hasWork(dt.works, /cọc tre/i) || hasMat(dt.materials, /cọc tre/i)) {
+      templates.push({
+        ten: 'Nghiệm thu đóng cọc tre xử lý nền móng (thân cống, tường cánh, kênh nối tiếp) & đệm cát đầu cọc',
+        viTri: 'Móng công trình',
+        rStart: 0.28,
+        rEnd: 0.38,
+        noiDung: 'Cọc tre đóng đúng mật độ, chiều dài; đào bùn và đệm cát đầu cọc đạt yêu cầu thiết kế.',
+        execText: 'Đóng cọc tre xử lý nền móng và đệm cát đầu cọc.',
+      });
+    }
+
+    templates.push({
+      ten: 'Nghiệm thu bê tông lót móng (thân cống chính & tường cánh thượng hạ lưu)',
+      viTri: 'Móng công trình',
+      rStart: 0.4,
+      rEnd: 0.45,
+      noiDung: 'Bê tông lót đổ đúng mác, chiều dày và cao độ thiết kế.',
+      execText: 'Đổ bê tông lót móng thân cống chính và tường cánh.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu cốp pha, cốt thép bản đáy móng (lắp đặt thép chờ & khớp nối PVC)',
+      viTri: 'Thân cống & tường cánh',
+      rStart: 0.45,
+      rEnd: 0.52,
+      noiDung: 'Ván khuôn kín khít, cốt thép và khớp nối PVC lắp đặt đúng vị trí thiết kế.',
+      execText: 'Lắp dựng cốp pha, gia công lắp đặt cốt thép bản đáy và khớp nối PVC.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu bê tông bản đáy móng công trình',
+      viTri: 'Thân cống & tường cánh',
+      rStart: 0.52,
+      rEnd: 0.57,
+      noiDung: 'Đổ, đầm và bảo dưỡng bê tông bản đáy đạt mác thiết kế.',
+      execText: 'Đổ bê tông bản đáy móng và lấy mẫu bê tông.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu cốp pha, cốt thép tường thân, trụ pin, dầm cầu, đan cầu & tường cánh thượng hạ lưu',
+      viTri: 'Thân cống & cầu công tác',
+      rStart: 0.58,
+      rEnd: 0.68,
+      noiDung: 'Ván khuôn và cốt thép tường thân, trụ pin, dầm cầu, tường cánh đúng kích thước thiết kế.',
+      execText: 'Lắp dựng cốp pha, cốt thép tường thân, trụ pin, dầm cầu, tường cánh.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu bê tông tường thân, trụ pin, dầm cầu, đan cầu & tường cánh thượng hạ lưu',
+      viTri: 'Thân cống & cầu công tác',
+      rStart: 0.68,
+      rEnd: 0.75,
+      noiDung: 'Bê tông các kết cấu thân cống, tường cánh và cầu công tác đảm bảo chất lượng thiết kế.',
+      execText: 'Đổ bê tông tường thân, trụ pin, dầm cầu, đan cầu và lấy mẫu bê tông.',
+    });
+
+    if (hasWork(dt.works, /cánh van|phai|vít me|máy đóng mở|pa lăng|lan can|cơ khí|dàn van/i)) {
+      templates.push({
+        ten: 'Nghiệm thu sản xuất, lắp đặt & thử nghiệm cơ khí thủy công (cánh van, hèm phai, máy đóng mở, lan can cầu)',
+        viTri: 'Dàn van & cầu công tác',
+        rStart: 0.75,
+        rEnd: 0.84,
+        noiDung: 'Cánh van, hèm phai, máy đóng mở và lan can lắp đặt chính xác, kín nước, vận hành trơn tru.',
+        execText: 'Sản xuất, lắp đặt cánh van, hèm phai, máy đóng mở, lan can cầu và thử vận hành.',
+      });
+    }
+
+    if (hasWork(dt.works, /đắp đất/i)) {
+      templates.push({
+        ten: 'Nghiệm thu đắp đất mang cống, mang tường cánh đạt độ chặt thiết kế',
+        viTri: 'Mang cống hai bên',
+        rStart: 0.83,
+        rEnd: 0.9,
+        noiDung: 'Đắp đất từng lớp, đầm nén đạt độ chặt thiết kế.',
+        execText: 'Đắp đất mang cống, mang tường cánh từng lớp và kiểm tra độ chặt.',
+      });
+    }
+
+    if (hasWork(dt.works, /đá hộc|tấm lát|vải địa|kênh nối tiếp/i)) {
+      templates.push({
+        ten: 'Nghiệm thu gia cố kênh nối tiếp thượng hạ lưu (vải địa kỹ thuật, đá dăm, đá hộc, lát tấm bê tông)',
+        viTri: 'Kênh nối tiếp thượng hạ lưu',
+        rStart: 0.88,
+        rEnd: 0.94,
+        noiDung: 'Lớp lọc vải địa, đá dăm, đá hộc và tấm lát mái thi công đúng kích thước, cao độ thiết kế.',
+        execText: 'Trải vải địa kỹ thuật, rải đá dăm, xếp đá hộc và lát tấm bê tông kênh nối tiếp.',
+      });
+    }
+
+    if (hasWork(dt.works, /cừ|đê quây|đập tạm/i)) {
+      templates.push({
+        ten: 'Nghiệm thu phá dỡ đê quây (đập tạm), nhổ cừ Larsen & thanh thải dòng chảy',
+        viTri: 'Phía đồng & phía biển',
+        rStart: 0.94,
+        rEnd: 0.98,
+        noiDung: 'Đê quây và cừ thép đã thu dọn sạch sẽ, khơi thông dòng chảy thượng hạ lưu.',
+        execText: 'Phá dỡ đê quây, nhổ cừ Larsen và thanh thải dòng chảy.',
+      });
+    }
+
+    templates.push({
+      ten: 'Nghiệm thu hoàn thiện, thu dọn vệ sinh & bàn giao công trình đưa vào sử dụng',
+      viTri: 'Tại công trình',
+      rStart: 0.98,
+      rEnd: 1,
+      noiDung: 'Công trình hoàn thành đúng hồ sơ thiết kế, đủ điều kiện nghiệm thu bàn giao đưa vào sử dụng.',
+      execText: 'Thu dọn vệ sinh, hoàn trả mặt bằng và nghiệm thu bàn giao công trình.',
+    });
   } else {
     // FORM ĐÊ / ĐƯỜNG (19 CỘT CHUẨN MẪU 2, 3, 6)
     templates.push({
@@ -873,13 +1084,23 @@ export async function exportDanhMucWorkbook(
   const zebraFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
   const rainFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF2F2' } };
 
-  // Sheet 1: List bien ban (tách chuẩn 12 cột cho Điếm, 19 cột cho Đê)
+  // Sheet 1: List bien ban (tách chuẩn: Cống 11 cột | Điếm 12 cột | Đê 19 cột)
   const ws1 = wb.addWorksheet('List bien ban', {
     views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }],
     pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
 
-  if (projectKind === 'diem') {
+  if (projectKind === 'cong') {
+    const headers = ['STT', 'Tên công việc', 'Ngày NT', 'Tháng NT', 'Năm\nNT', 'Ngày YC', 'Tháng YC', 'Năm YC', 'Từ', 'Đến', 'Nội dung công việc'];
+    const widths = [6, 54, 9, 9, 8, 9, 9, 8, 8, 8, 54];
+    ws1.columns = headers.map((h, i) => ({ header: h, width: widths[i] }));
+    listBienBan.forEach((r) => {
+      ws1.addRow([
+        r.stt, r.tenCongViec, r.ngayNT, r.thangNT, r.namNT,
+        r.ngayYC, r.thangYC, r.namYC, r.tu, r.den, r.noiDung,
+      ]);
+    });
+  } else if (projectKind === 'diem') {
     const headers = ['STT', 'Tên công việc', 'Vị trí ( Lý trình )', 'Ngày NT', 'Tháng NT', 'Năm\nNT', 'Ngày YC', 'Tháng YC', 'Năm YC', 'Từ', 'Đến', 'Nội dung công việc'];
     const widths = [6, 48, 28, 9, 9, 8, 9, 9, 8, 8, 8, 52];
     ws1.columns = headers.map((h, i) => ({ header: h, width: widths[i] }));
@@ -933,7 +1154,10 @@ export async function exportDanhMucWorkbook(
         cell.border = thinBorder;
         if (isGroup) cell.fill = groupFill;
         else if (rowNumber % 2 === 1) cell.fill = zebraFill;
-        const isCenter = colNumber === 1 || (colNumber >= 4 && colNumber <= 15);
+        const isCenter =
+          projectKind === 'cong'
+            ? colNumber === 1 || (colNumber >= 3 && colNumber <= 10)
+            : colNumber === 1 || (colNumber >= 4 && colNumber <= 15);
         cell.alignment = { horizontal: isCenter ? 'center' : 'left', vertical: 'middle', wrapText: true };
       });
     }

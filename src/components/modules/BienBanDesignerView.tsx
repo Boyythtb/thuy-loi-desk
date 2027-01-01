@@ -77,10 +77,10 @@ const TOOL_CARDS: ToolCardSpec[] = [
   },
   {
     id: 'danh_muc_cong',
-    title: 'Danh mục công trình Cống / Kè',
-    subtitle: 'Bộ quy chuẩn & trình tự riêng cho công trình Cống qua đê, Kè bảo vệ bờ, Kênh mương.',
-    badge: 'Chờ mẫu Cống',
-    ready: false,
+    title: 'Danh mục công trình Cống / Đập',
+    subtitle: 'Form 11 cột chuẩn Cống Doãn Đông, Nam Cường, Đập Vũ Việt (đê quây, ép cọc/cọc tre, khớp PVC, cơ khí thủy công).',
+    badge: 'Đang hoạt động',
+    ready: true,
     icon: 'sluice',
   },
 ];
@@ -248,8 +248,11 @@ export function BienBanDesignerView({ notify }: Props) {
       setDtFileName(file.name);
       setParsedDt(summary);
       setProjectName(summary.projectName);
-      // Tự gợi ý loại công trình nếu thấy từ khóa điếm/nhà vs đê/đường
-      if (/điếm|nhà|trụ sở/i.test(summary.projectName)) {
+      // Tự gợi ý loại công trình nếu thấy từ khóa cống/đập, điếm/nhà, hay đê/đường
+      if (/cống|đập|trạm bơm/i.test(summary.projectName)) {
+        setProjectKind('cong');
+        setLocationDefault('Tại công trình');
+      } else if (/điếm|nhà|trụ sở/i.test(summary.projectName)) {
         setProjectKind('diem');
         setLocationDefault('Tại công trình');
       } else if (/đê|mặt đường|BTNC/i.test(summary.projectName)) {
@@ -364,10 +367,6 @@ export function BienBanDesignerView({ notify }: Props) {
       notify('Bạn cần chọn file Dự toán (.xlsx / .xlsm / .xls) trước.', 'warning');
       return;
     }
-    if (projectKind === 'cong') {
-      notify('Mẫu công trình Cống đang chờ bạn bổ sung — hiện hãy chọn Đê hoặc Điếm.', 'info');
-      return;
-    }
     try {
       const res = generateDanhMucAndNhatKy(parsedDt, {
         projectKind,
@@ -436,7 +435,11 @@ export function BienBanDesignerView({ notify }: Props) {
               key={card.id}
               type="button"
               onClick={() => {
-                if (card.ready && (card.id === 'danh_muc_dt' || card.id === 'nhat_ky_thi_cong' || card.id === 'tron_bien_ban_word')) {
+                if (card.id === 'danh_muc_cong') {
+                  setProjectKind('cong');
+                  setLocationDefault('Tại công trình');
+                  setActiveTool('danh_muc_dt');
+                } else if (card.ready && (card.id === 'danh_muc_dt' || card.id === 'nhat_ky_thi_cong' || card.id === 'tron_bien_ban_word')) {
                   setActiveTool(card.id);
                 } else {
                   notify(`Mục "${card.title}" đã được tạo khung chờ — gửi file mẫu cho trợ lý để kích hoạt nhé!`, 'info');
@@ -934,7 +937,7 @@ export function BienBanDesignerView({ notify }: Props) {
               [
                 { id: 'de', label: 'Công trình Đê / Đường', desc: 'Form 19 cột • Chia lớp đắp 15/30cm • PS/PĐ' },
                 { id: 'diem', label: 'Công trình Điếm / Nhà cửa', desc: 'Form 12 cột • Kết cấu móng, cột, giằng, mái' },
-                { id: 'cong', label: 'Công trình Cống (Sắp có)', desc: 'Chờ bạn gửi mẫu Cống để kích hoạt' },
+                { id: 'cong', label: 'Công trình Cống / Đập', desc: 'Form 11 cột • Đê quây, ép cọc/cọc tre, khớp PVC, van' },
               ] as const
             ).map((opt) => (
               <button
@@ -1271,7 +1274,7 @@ export function BienBanDesignerView({ notify }: Props) {
                   <tr>
                     <th className="p-2 text-center w-12">STT</th>
                     <th className="p-2 text-left min-w-[260px]">Tên công việc (bấm để sửa)</th>
-                    <th className="p-2 text-left min-w-[160px]">Vị trí (Lý trình)</th>
+                    {projectKind !== 'cong' && <th className="p-2 text-left min-w-[160px]">Vị trí (Lý trình)</th>}
                     <th className="p-2 text-center">Ngày NT</th>
                     <th className="p-2 text-center">Ngày YC</th>
                     {projectKind === 'de' && <th className="p-2 text-center">Bắt đầu → Kết thúc</th>}
@@ -1290,14 +1293,16 @@ export function BienBanDesignerView({ notify }: Props) {
                           className="w-full bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400 rounded"
                         />
                       </td>
-                      <td className="border-t border-slate-200 p-1.5">
-                        <input
-                          type="text"
-                          value={row.viTri}
-                          onChange={(e) => updateRowField(idx, 'viTri', e.target.value)}
-                          className="w-full bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400 rounded"
-                        />
-                      </td>
+                      {projectKind !== 'cong' && (
+                        <td className="border-t border-slate-200 p-1.5">
+                          <input
+                            type="text"
+                            value={row.viTri}
+                            onChange={(e) => updateRowField(idx, 'viTri', e.target.value)}
+                            className="w-full bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400 rounded"
+                          />
+                        </td>
+                      )}
                       <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
                         {row.ngayNT}/{row.thangNT}/{row.namNT}
                       </td>
