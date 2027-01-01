@@ -55,7 +55,7 @@ const TOOL_CARDS: ToolCardSpec[] = [
   {
     id: 'danh_muc_dt',
     title: 'Tạo Danh mục Biên bản từ DT & Bản vẽ',
-    subtitle: 'Đọc file Dự toán (Eta / GXD) + Bản vẽ, lọc bỏ mục KL=0, chia lớp đắp & ngày mưa để xuất List biên bản + Nhật ký.',
+    subtitle: 'Đọc file Dự toán (Eta / GXD) + Bản vẽ, lọc mục KL=0; hỗ trợ đủ 3 form Đê (19 cột), Điếm (12 cột), Cống/Đập (11 cột) kèm Nhật ký & tab Lấy mẫu.',
     badge: 'Đang hoạt động',
     ready: true,
     icon: 'spreadsheet',
@@ -75,14 +75,6 @@ const TOOL_CARDS: ToolCardSpec[] = [
     badge: 'Đang hoạt động',
     ready: true,
     icon: 'word',
-  },
-  {
-    id: 'danh_muc_cong',
-    title: 'Danh mục công trình Cống / Đập',
-    subtitle: 'Form 11 cột chuẩn Cống Doãn Đông, Nam Cường, Đập Vũ Việt (đê quây, ép cọc/cọc tre, khớp PVC, cơ khí thủy công).',
-    badge: 'Đang hoạt động',
-    ready: true,
-    icon: 'sluice',
   },
 ];
 
@@ -439,11 +431,7 @@ export function BienBanDesignerView({ notify }: Props) {
               key={card.id}
               type="button"
               onClick={() => {
-                if (card.id === 'danh_muc_cong') {
-                  setProjectKind('cong');
-                  setLocationDefault('Tại công trình');
-                  setActiveTool('danh_muc_dt');
-                } else if (card.ready && (card.id === 'danh_muc_dt' || card.id === 'nhat_ky_thi_cong' || card.id === 'tron_bien_ban_word')) {
+                if (card.ready && (card.id === 'danh_muc_dt' || card.id === 'nhat_ky_thi_cong' || card.id === 'tron_bien_ban_word')) {
                   setActiveTool(card.id);
                 } else {
                   notify(`Mục "${card.title}" đã được tạo khung chờ — gửi file mẫu cho trợ lý để kích hoạt nhé!`, 'info');
