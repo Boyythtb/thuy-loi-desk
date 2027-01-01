@@ -8,40 +8,52 @@ export interface WordExportMeta {
   province: string;
   packageName: string;
   projectTitle: string;
-  locationText: string;
   contractInfo: string;
   investorName: string;
   investorPerson: string;
-  qlsdUnit: string;
   qlsdPerson: string;
   hatQlddName: string;
   hatQlddPerson1: string;
+  hatQlddRole1: string;
   hatQlddPerson2: string;
+  hatQlddRole2: string;
   tvgsCompany: string;
   tvgsPerson1: string;
+  tvgsRole1: string;
   tvgsPerson2: string;
+  tvgsRole2: string;
+  contractorGroup: string;
   contractorLead: string;
   contractorCommander: string;
+  contractorCommanderRole: string;
+  contractorTech2: string;
+  contractorTech2Role: string;
 }
 
 export const DEFAULT_WORD_META: WordExportMeta = {
   province: 'Hưng Yên',
-  packageName: 'Thi công xây dựng công trình thuộc Báo cáo kinh tế - kỹ thuật Duy tu bảo dưỡng đê điều năm 2026, tỉnh Hưng Yên',
-  projectTitle: 'Sửa chữa, gia cố mặt đê, mái đê đoạn từ K26+650-K27+700 đê Hữu Luộc',
-  locationText: 'Tỉnh Hưng Yên',
-  contractInfo: 'HD2600247658_2609291045 ngày 1/10/2026',
-  investorName: 'Chi cục thủy lợi tỉnh Hưng Yên',
-  investorPerson: 'Cán bộ giám sát CĐT',
-  qlsdUnit: 'Đơn vị QL&SD',
-  qlsdPerson: 'Cán bộ giám sát',
-  hatQlddName: 'Hạt QLĐĐ khu vực',
-  hatQlddPerson1: 'Cán bộ giám sát 1',
-  hatQlddPerson2: 'Cán bộ giám sát 2',
-  tvgsCompany: 'Công ty TNHH Tư vấn và xây dựng Thái Hưng',
-  tvgsPerson1: 'Giám sát trưởng',
-  tvgsPerson2: 'Giám sát viên',
-  contractorLead: 'Công ty Cổ phần Xây dựng Hải Phong',
-  contractorCommander: 'Chỉ huy trưởng công trình',
+  packageName: '',
+  projectTitle: '',
+  contractInfo: '',
+  investorName: '',
+  investorPerson: '',
+  qlsdPerson: '',
+  hatQlddName: '',
+  hatQlddPerson1: '',
+  hatQlddRole1: 'Cán bộ giám sát',
+  hatQlddPerson2: '',
+  hatQlddRole2: 'Cán bộ giám sát',
+  tvgsCompany: '',
+  tvgsPerson1: '',
+  tvgsRole1: 'Giám sát trưởng',
+  tvgsPerson2: '',
+  tvgsRole2: 'Giám sát viên',
+  contractorGroup: '',
+  contractorLead: '',
+  contractorCommander: '',
+  contractorCommanderRole: 'Chỉ huy trưởng công trình',
+  contractorTech2: '',
+  contractorTech2Role: 'Cán bộ kỹ thuật',
 };
 
 function cleanStr(v: unknown): string {
@@ -127,30 +139,33 @@ function getParagraphText(p: Element): string {
 }
 
 /**
- * Thay toàn bộ text của một đoạn <w:p> mà vẫn giữ nguyên định dạng <w:pPr> và <w:rPr> đầu tiên.
+ * Đặt lại text của đoạn <w:p>, hỗ trợ ký tự \t thành thẻ <w:tab/> để giữ đúng tab căn lề,
+ * đồng thời giữ nguyên <w:pPr> và <w:rPr> đầu tiên của đoạn.
  */
 function setParagraphText(doc: Document, p: Element, newText: string): void {
   const runs = Array.from(p.getElementsByTagNameNS(W_NS, 'r'));
   const firstRPr = runs.length > 0 ? runs[0].getElementsByTagNameNS(W_NS, 'rPr')[0]?.cloneNode(true) : null;
-  for (const r of runs) {
-    if (r.parentNode === p) {
-      p.removeChild(r);
-    }
-  }
-  // Xóa luôn mọi child ngoài pPr (như bookmarkStart/End nếu cần giữ pPr thôi)
   const children = Array.from(p.childNodes);
   for (const ch of children) {
     if (ch.nodeType === 1 && (ch as Element).localName !== 'pPr') {
       p.removeChild(ch);
     }
   }
-  const newR = doc.createElementNS(W_NS, 'w:r');
-  if (firstRPr) newR.appendChild(firstRPr);
-  const newT = doc.createElementNS(W_NS, 'w:t');
-  newT.setAttribute('xml:space', 'preserve');
-  newT.textContent = newText;
-  newR.appendChild(newT);
-  p.appendChild(newR);
+
+  const parts = newText.split('\t');
+  parts.forEach((part, idx) => {
+    const newR = doc.createElementNS(W_NS, 'w:r');
+    if (firstRPr) newR.appendChild(firstRPr.cloneNode(true));
+    if (idx > 0) {
+      const tab = doc.createElementNS(W_NS, 'w:tab');
+      newR.appendChild(tab);
+    }
+    const newT = doc.createElementNS(W_NS, 'w:t');
+    newT.setAttribute('xml:space', 'preserve');
+    newT.textContent = part;
+    newR.appendChild(newT);
+    p.appendChild(newR);
+  });
 }
 
 function createPageBreakParagraph(doc: Document): Element {
@@ -164,6 +179,7 @@ function createPageBreakParagraph(doc: Document): Element {
 }
 
 function replaceTextInNode(doc: Document, root: Element, findStr: string, replaceStr: string): boolean {
+  if (!findStr) return false;
   const paras = Array.from(root.getElementsByTagNameNS(W_NS, 'p'));
   let changed = false;
   for (const p of paras) {
@@ -197,7 +213,6 @@ export async function generateNhatKyWordDocx(
   const sectPr = bodyChildren.find((el) => el.localName === 'sectPr') || null;
   const templateNodes = bodyChildren.filter((el) => el.localName !== 'sectPr');
 
-  // Xóa body cũ để dựng lại nhiều trang
   for (const el of bodyChildren) {
     body.removeChild(el);
   }
@@ -215,7 +230,11 @@ export async function generateNhatKyWordDocx(
     paras.forEach((p, idx) => {
       const txt = getParagraphText(p).trim();
       if (/^Ngày\s+\d+.*tháng\s+\d+.*năm\s+\d+/i.test(txt)) {
-        setParagraphText(doc, p, `Ngày ${String(row.ngayNT).padStart(2, '0')} tháng ${String(row.thangNT).padStart(2, '0')} năm ${row.namNT}`);
+        setParagraphText(
+          doc,
+          p,
+          `Ngày ${String(row.ngayNT).padStart(2, '0')} tháng ${String(row.thangNT).padStart(2, '0')} năm ${row.namNT}`
+        );
       } else if (/Thời tiết:/i.test(txt)) {
         if (row.isRain) {
           setParagraphText(doc, p, '- Thời tiết: (□ nắng, ☑ mưa, □ mưa nhỏ, □ không mưa)');
@@ -228,8 +247,6 @@ export async function generateNhatKyWordDocx(
         } else {
           setParagraphText(doc, p, '- Thời gian thi công: (Bắt đầu từ: 07 giờ 00 phút . Kết thúc: 17 giờ 00 phút).');
         }
-      } else if (/1\.\s*Kiểm tra nhân lực/i.test(txt)) {
-        // Giữ tiêu đề mục 1
       } else if (/Nhân lực,\s*máy móc,\s*vật liệu đảm bảo/i.test(txt)) {
         if (row.isRain) {
           setParagraphText(doc, p, 'Tạm nghỉ thi công do thời tiết mưa, bảo quản vật tư và thiết bị tại công trường.');
@@ -243,9 +260,10 @@ export async function generateNhatKyWordDocx(
       }
     });
 
-    // Cập nhật các dòng công việc trong mục 2
-    if (idxSec2Start !== -1 && idxSec3Start !== -1 && idxSec3Start > idxSec2Start) {
-      const sampleWorkP = paras[idxSec2Start + 1];
+    // GIỮ NGUYÊN toàn bộ số dòng trống giữa mục 2 và mục 3 của mẫu để chiều cao trang không bị co kéo!
+    if (idxSec2Start !== -1 && idxSec3Start !== -1 && idxSec3Start > idxSec2Start + 1) {
+      const slotParas = paras.slice(idxSec2Start + 1, idxSec3Start);
+      const sampleWorkP = slotParas[0];
       const workLines = row.tenCongViec
         .split(/\r?\n/)
         .map((l) => l.trim())
@@ -255,31 +273,29 @@ export async function generateNhatKyWordDocx(
       );
       const finalLines = formattedLines.length > 0 ? formattedLines : [row.tenCongViec];
 
-      // Xóa các dòng mẫu cũ giữa mục 2 và mục 3 (trừ dòng đầu để clone)
-      const parentOfSec2 = sampleWorkP.parentNode;
-      for (let k = idxSec2Start + 2; k < idxSec3Start; k++) {
-        const pDel = paras[k];
-        if (pDel.parentNode === parentOfSec2) {
-          parentOfSec2?.removeChild(pDel);
+      // Điền vào các slot có sẵn; slot dư thì giữ nguyên đoạn trống để bảo toàn khoảng cách trang
+      for (let s = 0; s < slotParas.length; s++) {
+        if (s < finalLines.length) {
+          setParagraphText(doc, slotParas[s], `- ${finalLines[s]}`);
+        } else {
+          setParagraphText(doc, slotParas[s], '');
         }
       }
-      if (parentOfSec2) {
-        setParagraphText(doc, sampleWorkP, `- ${finalLines[0]}`);
-        let anchor: Node = sampleWorkP;
-        for (let k = 1; k < finalLines.length; k++) {
+
+      // Nếu ngày nào có nhiều hơn số slot mẫu, mới chèn thêm dòng ngay sau slot cuối
+      if (finalLines.length > slotParas.length && sampleWorkP.parentNode) {
+        let anchor: Node = slotParas[slotParas.length - 1];
+        for (let k = slotParas.length; k < finalLines.length; k++) {
           const clonedP = sampleWorkP.cloneNode(true) as Element;
           setParagraphText(doc, clonedP, `- ${finalLines[k]}`);
-          parentOfSec2.insertBefore(clonedP, anchor.nextSibling);
+          sampleWorkP.parentNode.insertBefore(clonedP, anchor.nextSibling);
           anchor = clonedP;
         }
       }
     }
 
-    // Tick ATLĐ nếu không mưa
+    // Tick ATLĐ nếu ngày làm việc
     if (!row.isRain) {
-      replaceTextInNode(doc, wrapper, 'Đầy đủ\t□ ;', 'Đầy đủ\t☑ ;');
-      replaceTextInNode(doc, wrapper, 'Có\t□ ;', 'Có\t☑ ;');
-      // Bảng ATLĐ dạng ô riêng
       const cells = Array.from(wrapper.getElementsByTagNameNS(W_NS, 'tc'));
       for (let i = 0; i < cells.length; i++) {
         const t = getParagraphText(cells[i]).trim();
@@ -293,14 +309,15 @@ export async function generateNhatKyWordDocx(
       }
     }
 
-    // Cập nhật tên cán bộ 4 bên nếu người dùng có điền
-    if (meta.hatQlddName) replaceTextInNode(doc, wrapper, 'Đ D. HẠT QLĐĐ TIỀN HẢI', `ĐD. ${meta.hatQlddName.toUpperCase()}`);
-    if (meta.investorPerson) replaceTextInNode(doc, wrapper, 'Trần Đức Thọ', meta.investorPerson);
-    if (meta.qlsdPerson) replaceTextInNode(doc, wrapper, 'Nguyễn Thị Phương', meta.qlsdPerson);
-    if (meta.hatQlddPerson1) replaceTextInNode(doc, wrapper, 'Bùi Thị Liễu', meta.hatQlddPerson1);
-    if (meta.contractorCommander) replaceTextInNode(doc, wrapper, 'Đoàn Mạnh Tường', meta.contractorCommander);
+    // Chỉ thay tên cán bộ khi người dùng có nhập
+    if (meta.hatQlddName.trim()) {
+      replaceTextInNode(doc, wrapper, 'Đ D. HẠT QLĐĐ TIỀN HẢI', `ĐD. ${meta.hatQlddName.trim().toUpperCase()}`);
+    }
+    if (meta.investorPerson.trim()) replaceTextInNode(doc, wrapper, 'Trần Đức Thọ', meta.investorPerson.trim());
+    if (meta.qlsdPerson.trim()) replaceTextInNode(doc, wrapper, 'Nguyễn Thị Phương', meta.qlsdPerson.trim());
+    if (meta.hatQlddPerson1.trim()) replaceTextInNode(doc, wrapper, 'Bùi Thị Liễu', meta.hatQlddPerson1.trim());
+    if (meta.contractorCommander.trim()) replaceTextInNode(doc, wrapper, 'Đoàn Mạnh Tường', meta.contractorCommander.trim());
 
-    // Đưa các node con của trang này vào body chính
     for (const ch of Array.from(wrapper.childNodes)) {
       body.appendChild(ch);
     }
@@ -366,99 +383,149 @@ export async function generatePhieuAndBbntWordDocx(
     };
     const tStart = parseTime(row.tu, '14', '30');
     const tEnd = parseTime(row.den, '15', '30');
+    const province = meta.province.trim() || 'Hưng Yên';
 
-    // Thay thông tin chung công trình
-    if (meta.packageName) {
+    // Chỉ thay thông tin công trình khi người dùng có nhập
+    if (meta.packageName.trim()) {
       replaceTextInNode(
         doc,
         wrapper,
         'Thi công xây dựng công trình thuộc Báo cáo kinh tế - kỹ thuật Duy tu bảo dưỡng đê điều năm 2026, tỉnh Hưng Yên',
-        meta.packageName
+        meta.packageName.trim()
       );
     }
-    if (meta.projectTitle) {
-      replaceTextInNode(doc, wrapper, 'Sửa chữa, gia cố mặt đê, mái đê đoạn từ', meta.projectTitle);
+    if (meta.projectTitle.trim()) {
+      replaceTextInNode(doc, wrapper, 'Sửa chữa, gia cố mặt đê, mái đê đoạn từ', meta.projectTitle.trim());
       replaceTextInNode(doc, wrapper, 'K9+300-K9+930 đê Hữu Trà Lý xã Thư Trì', '');
     }
-    if (meta.tvgsCompany) {
-      replaceTextInNode(doc, wrapper, 'Công ty TNHH Tư vấn và xây dựng Thái Hưng', meta.tvgsCompany);
-      replaceTextInNode(doc, wrapper, 'Công ty TNHH tư vấn và xây dựng Thái Hưng', meta.tvgsCompany);
+    if (meta.tvgsCompany.trim()) {
+      replaceTextInNode(doc, wrapper, 'Công ty TNHH Tư vấn và xây dựng Thái Hưng', meta.tvgsCompany.trim());
+      replaceTextInNode(doc, wrapper, 'Công ty TNHH tư vấn và xây dựng Thái Hưng', meta.tvgsCompany.trim());
     }
-    if (meta.contractorLead) {
-      replaceTextInNode(doc, wrapper, 'Công ty Cổ phần Xây dựng Hải Phong', meta.contractorLead);
+    if (meta.contractorGroup.trim()) {
+      replaceTextInNode(doc, wrapper, 'LIÊN DANH DUY TU BẢO DƯỠNG ĐÊ ĐIỀU NĂM 2026, TỈNH HƯNG YÊN', meta.contractorGroup.trim().toUpperCase());
+      replaceTextInNode(doc, wrapper, 'Liên danh Duy tu bảo dưỡng đê điều năm 2026, tỉnh Hưng Yên', meta.contractorGroup.trim());
     }
-    if (meta.contractorCommander) {
-      replaceTextInNode(doc, wrapper, 'Hoàng Trọng Quỳnh', meta.contractorCommander);
+    if (meta.contractorLead.trim()) {
+      replaceTextInNode(doc, wrapper, 'Công ty Cổ phần Xây dựng Hải Phong', meta.contractorLead.trim());
     }
-    if (meta.tvgsPerson2) {
-      replaceTextInNode(doc, wrapper, 'Bùi Bảo Việt', meta.tvgsPerson2);
+    if (meta.hatQlddName.trim()) {
+      replaceTextInNode(doc, wrapper, 'Hạt QLĐĐ khu vực ….', meta.hatQlddName.trim());
+      replaceTextInNode(doc, wrapper, 'HẠT QLĐĐ KHU VỰC VŨ THƯ', meta.hatQlddName.trim().toUpperCase());
     }
-    if (meta.hatQlddName) {
-      replaceTextInNode(doc, wrapper, 'Hạt QLĐĐ khu vực ….', meta.hatQlddName);
-      replaceTextInNode(doc, wrapper, 'HẠT QLĐĐ KHU VỰC VŨ THƯ', meta.hatQlddName.toUpperCase());
-    }
-    if (meta.hatQlddPerson1) replaceTextInNode(doc, wrapper, 'Trương Văn Linh', meta.hatQlddPerson1);
-    if (meta.hatQlddPerson2) replaceTextInNode(doc, wrapper, 'Nguyễn Đức Đạt', meta.hatQlddPerson2);
 
-    const paras = Array.from(wrapper.getElementsByTagNameNS(W_NS, 'p'));
-    let seenFirstDate = false;
+    // Kiểm tra xem mẫu có dòng "2. Vị trí:" riêng hay không
+    const allParasCheck = Array.from(wrapper.getElementsByTagNameNS(W_NS, 'p'));
+    const hasSeparateLocationLine = allParasCheck.some((p) => /^\d+\.\s*Vị trí:/i.test(getParagraphText(p).trim()));
+
+    let seenFirstHeaderDate = false;
     let removeNextDots = false;
 
-    for (const p of paras) {
+    for (const p of allParasCheck) {
       const txt = getParagraphText(p);
-      if (removeNextDots && /^[.\s…]+$/.test(txt.trim())) {
+      const trimmed = txt.trim();
+
+      if (removeNextDots && /^[.\s…]+$/.test(trimmed)) {
         p.parentNode?.removeChild(p);
         removeNextDots = false;
         continue;
       }
       removeNextDots = false;
 
+      // 1. Số hiệu Phiếu YC & Biên bản
       if (/\/PYCNT-CVXD/i.test(txt)) {
         setParagraphText(doc, p, `Số: ${seq}/PYCNT-CVXD`);
-      } else if (/ngày\s+tháng\s+năm\s+202/i.test(txt) || /ngày\s+…*\s*tháng\s+…*\s*năm/i.test(txt)) {
-        if (!seenFirstDate) {
-          seenFirstDate = true;
-          setParagraphText(doc, p, `${meta.province}, ngày ${ngayYC} tháng ${thangYC} năm ${namYC}`);
+      } else if (/^Số:\s*[.…]+/i.test(trimmed)) {
+        setParagraphText(doc, p, `Số: ${seq}/BBNT-CVXD`);
+      }
+      // 2. Thời gian nghiệm thu / Bắt đầu / Kết thúc (PHẢI kiểm tra TRƯỚC dòng ngày tháng tiêu đề!)
+      else if (/^Thời gian nghiệm thu:/i.test(trimmed)) {
+        setParagraphText(
+          doc,
+          p,
+          `Thời gian nghiệm thu: ${tStart.h} giờ ${tStart.m} phút, ngày ${ngayNT} tháng ${thangNT} năm ${namNT}.`
+        );
+      } else if (/^-\s*Bắt đầu:/i.test(trimmed)) {
+        setParagraphText(
+          doc,
+          p,
+          `- Bắt đầu: ${tStart.h} giờ ${tStart.m} phút, ngày ${ngayNT} tháng ${thangNT} năm ${namNT}.`
+        );
+      } else if (/^-\s*Kết thúc:/i.test(trimmed)) {
+        setParagraphText(
+          doc,
+          p,
+          `- Kết thúc: ${tEnd.h} giờ ${tEnd.m} phút, ngày ${ngayNT} tháng ${thangNT} năm ${namNT}.`
+        );
+      }
+      // 3. Dòng ngày tháng ở đầu Phiếu YC & đầu Biên bản
+      else if (/^(?:.+,\s*)?ngày\s+[.\s…]*tháng\s+[.\s…]*năm\s+\d*/i.test(trimmed)) {
+        if (!seenFirstHeaderDate) {
+          seenFirstHeaderDate = true;
+          setParagraphText(doc, p, `${province}, ngày ${ngayYC} tháng ${thangYC} năm ${namYC}`);
         } else {
-          setParagraphText(doc, p, `${meta.province}, ngày ${ngayNT} tháng ${thangNT} năm ${namNT}`);
+          setParagraphText(doc, p, `${province}, ngày ${ngayNT} tháng ${thangNT} năm ${namNT}`);
         }
-      } else if (/đã thi công hoàn thành công việc xây dựng:/i.test(txt)) {
+      }
+      // 4. Nội dung Phiếu YC & Đối tượng nghiệm thu + Vị trí
+      else if (/đã thi công hoàn thành công việc xây dựng:/i.test(txt)) {
         setParagraphText(
           doc,
           p,
           `Đơn vị thi công chúng tôi đã thi công hoàn thành công việc xây dựng: ${row.tenCongViec} (${row.viTri})`
         );
         removeNextDots = true;
-      } else if (/^Thời gian nghiệm thu:/i.test(txt.trim())) {
-        setParagraphText(
-          doc,
-          p,
-          `Thời gian nghiệm thu: ${tStart.h} giờ ${tStart.m} phút, ngày ${ngayNT} tháng ${thangNT} năm ${namNT}.`
-        );
-      } else if (/^Số:\s*[.…]+/i.test(txt.trim())) {
-        setParagraphText(doc, p, `Số: ${seq}/BBNT-CVXD`);
-      } else if (/^I\.\s*Đối tượng nghiệm thu:/i.test(txt.trim())) {
-        setParagraphText(doc, p, `I. Đối tượng nghiệm thu: ${row.tenCongViec} — Vị trí: ${row.viTri}`);
+      } else if (/^(I|1)\.\s*Đối tượng nghiệm thu:/i.test(trimmed)) {
+        const prefix = trimmed.match(/^(I|1)\.\s*Đối tượng nghiệm thu:/i)?.[0] || 'I. Đối tượng nghiệm thu:';
+        const val = hasSeparateLocationLine ? `${row.tenCongViec}` : `${row.tenCongViec} (${row.viTri})`;
+        setParagraphText(doc, p, `${prefix} ${val}`);
         removeNextDots = true;
-      } else if (/^-\s*Bắt đầu:/i.test(txt.trim())) {
-        setParagraphText(
-          doc,
-          p,
-          `- Bắt đầu: ${tStart.h} giờ ${tStart.m} phút, ngày ${ngayNT} tháng ${thangNT} năm ${namNT}.`
-        );
-      } else if (/^-\s*Kết thúc:/i.test(txt.trim())) {
-        setParagraphText(
-          doc,
-          p,
-          `- Kết thúc: ${tEnd.h} giờ ${tEnd.m} phút, ngày ${ngayNT} tháng ${thangNT} năm ${namNT}.`
-        );
-      } else if (/Đánh giá về chất lượng công việc xây dựng:/i.test(txt) && row.noiDung) {
-        setParagraphText(
-          doc,
-          p,
-          `- Đánh giá về chất lượng công việc xây dựng: ${row.noiDung}`
-        );
+      } else if (/^\d+\.\s*Vị trí:/i.test(trimmed)) {
+        const prefix = trimmed.match(/^\d+\.\s*Vị trí:/i)?.[0] || '2. Vị trí:';
+        setParagraphText(doc, p, `${prefix} ${row.viTri}`);
       }
+      // 5. Thành phần tham gia — giữ khoảng cách / tab rõ ràng trước "Chức vụ:" và chỉ thay khi có nhập
+      else if (/Bùi Bảo Việt/i.test(txt)) {
+        const name = meta.tvgsPerson2.trim() || '........................';
+        const role = meta.tvgsRole2.trim() || 'Giám sát viên';
+        setParagraphText(doc, p, `- Ông/Bà: ${name}\tChức vụ: ${role}`);
+      } else if (/^-\s*Ông:.*Chức vụ:/i.test(trimmed) && meta.tvgsPerson1.trim()) {
+        const role = meta.tvgsRole1.trim() || 'Giám sát trưởng';
+        setParagraphText(doc, p, `- Ông/Bà: ${meta.tvgsPerson1.trim()}\tChức vụ: ${role}`);
+      } else if (/Trương Văn Linh/i.test(txt)) {
+        const name = meta.hatQlddPerson1.trim() || '........................';
+        const role = meta.hatQlddRole1.trim() || 'Cán bộ giám sát';
+        setParagraphText(doc, p, `- Ông/Bà: ${name}\tChức vụ: ${role}`);
+      } else if (/Nguyễn Đức Đạt/i.test(txt)) {
+        const name = meta.hatQlddPerson2.trim() || '........................';
+        const role = meta.hatQlddRole2.trim() || 'Cán bộ giám sát';
+        setParagraphText(doc, p, `- Ông/Bà: ${name}\tChức vụ: ${role}`);
+      } else if (/Hoàng Trọng Quỳnh/i.test(txt)) {
+        const name = meta.contractorCommander.trim() || '........................';
+        const role = meta.contractorCommanderRole.trim() || 'Chỉ huy trưởng công trình';
+        setParagraphText(doc, p, `+ Ông/Bà: ${name}\tChức vụ: ${role}`);
+      } else if (/^\+\s*Ông:.*Chức vụ:/i.test(trimmed) && meta.contractorTech2.trim()) {
+        const role = meta.contractorTech2Role.trim() || 'Cán bộ kỹ thuật';
+        setParagraphText(doc, p, `+ Ông/Bà: ${meta.contractorTech2.trim()}\tChức vụ: ${role}`);
+      }
+      // 6. Đánh giá chất lượng
+      else if (/Đánh giá về chất lượng công việc xây dựng:/i.test(txt) && row.noiDung) {
+        setParagraphText(doc, p, `- Đánh giá về chất lượng công việc xây dựng: ${row.noiDung}`);
+      }
+    }
+
+    // Cập nhật tên ở bảng chữ ký nếu người dùng có nhập (hoặc giữ trống/mẫu)
+    if (meta.contractorCommander.trim()) {
+      replaceTextInNode(doc, wrapper, 'Hoàng Trọng Quỳnh', meta.contractorCommander.trim());
+    }
+    if (meta.tvgsPerson2.trim()) {
+      replaceTextInNode(doc, wrapper, 'Bùi Bảo Việt', meta.tvgsPerson2.trim());
+    }
+    if (meta.hatQlddPerson1.trim()) {
+      replaceTextInNode(doc, wrapper, 'Trương Văn Linh', meta.hatQlddPerson1.trim());
+    }
+    if (meta.hatQlddPerson2.trim()) {
+      replaceTextInNode(doc, wrapper, 'Nguyễn Đức Đạt', meta.hatQlddPerson2.trim());
     }
 
     for (const ch of Array.from(wrapper.childNodes)) {
