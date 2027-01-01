@@ -27,8 +27,15 @@ import {
   type ParsedDtSummary,
   type ProjectKind,
 } from '../../lib/danhMucEngine';
+import {
+  DEFAULT_WORD_META,
+  generateNhatKyWordDocx,
+  generatePhieuAndBbntWordDocx,
+  parseDanhMucExcel,
+  type WordExportMeta,
+} from '../../lib/wordExportEngine';
 
-type DesignerToolId = 'hub' | 'danh_muc_dt';
+type DesignerToolId = 'hub' | 'danh_muc_dt' | 'nhat_ky_thi_cong' | 'tron_bien_ban_word';
 
 interface Props {
   notify: (msg: string, type?: 'success' | 'warning' | 'info') => void;
@@ -55,17 +62,17 @@ const TOOL_CARDS: ToolCardSpec[] = [
   {
     id: 'nhat_ky_thi_cong',
     title: 'Xuất Nhật ký thi công chi tiết',
-    subtitle: 'Từ file Danh mục đã kiểm tra → tự động sinh file Nhật ký thi công hoàn chỉnh theo mẫu riêng của bạn.',
-    badge: 'Chờ file mẫu',
-    ready: false,
+    subtitle: 'Từ file Danh mục đã kiểm tra → tự động sinh file Word Nhật ký thi công từng ngày theo đúng mẫu chuẩn.',
+    badge: 'Đang hoạt động',
+    ready: true,
     icon: 'diary',
   },
   {
     id: 'tron_bien_ban_word',
-    title: 'Trộn Biên bản Nghiệm thu (Word)',
-    subtitle: 'Lấy dữ liệu từ sheet List biên bản để xuất hàng loạt file Word nghiệm thu công việc, vật liệu, lấy mẫu.',
-    badge: 'Sắp mở rộng',
-    ready: false,
+    title: 'Trộn Phiếu YC & Biên bản Nghiệm thu (Word)',
+    subtitle: 'Lấy dữ liệu từ sheet List biên bản để xuất hàng loạt Phiếu YCNT + Biên bản Nghiệm thu CVXD (.docx).',
+    badge: 'Đang hoạt động',
+    ready: true,
     icon: 'word',
   },
   {
@@ -131,6 +138,101 @@ export function BienBanDesignerView({ notify }: Props) {
   const [listBienBan, setListBienBan] = useState<DanhMucRow[]>([]);
   const [nhatKy, setNhatKy] = useState<NhatKyRow[]>([]);
   const [stats, setStats] = useState<{ workDays: number; rainDays: number } | null>(null);
+
+  // State cho Ô 2 & Ô 3 (Xuất Word Nhật ký & Phiếu YC + BBNT)
+  const [wordSourceName, setWordSourceName] = useState('');
+  const [wordListBB, setWordListBB] = useState<DanhMucRow[]>([]);
+  const [wordNhatKy, setWordNhatKy] = useState<NhatKyRow[]>([]);
+  const [customDocxName, setCustomDocxName] = useState('');
+  const [customDocxBuf, setCustomDocxBuf] = useState<ArrayBuffer | null>(null);
+  const [wordBusy, setWordBusy] = useState(false);
+  const [wordMeta, setWordMeta] = useState<WordExportMeta>(() => {
+    try {
+      const saved = localStorage.getItem('tl_word_export_meta_v1');
+      return saved ? { ...DEFAULT_WORD_META, ...JSON.parse(saved) } : DEFAULT_WORD_META;
+    } catch {
+      return DEFAULT_WORD_META;
+    }
+  });
+
+  const updateWordMeta = (field: keyof WordExportMeta, value: string) => {
+    setWordMeta((prev) => {
+      const next = { ...prev, [field]: value };
+      try {
+        localStorage.setItem('tl_word_export_meta_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleLoadDanhMucForWord = async (file: File | null | undefined) => {
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = parseDanhMucExcel(buf);
+      if (parsed.listBienBan.length === 0 && parsed.nhatKy.length === 0) {
+        notify('Không đọc được sheet List bien ban hoặc Nhật ký trong file Excel này.', 'warning');
+        return;
+      }
+      setWordSourceName(file.name);
+      setWordListBB(parsed.listBienBan);
+      setWordNhatKy(parsed.nhatKy);
+      notify(`Đã nạp ${parsed.listBienBan.length} mục biên bản & ${parsed.nhatKy.length} ngày nhật ký.`, 'success');
+    } catch (err) {
+      notify(`Lỗi đọc file Danh mục: ${err instanceof Error ? err.message : String(err)}`, 'warning');
+    }
+  };
+
+  const handleUseCurrentDanhMuc = () => {
+    if (listBienBan.length === 0 && nhatKy.length === 0) {
+      notify('Chưa có Danh mục nào được tạo ở Ô 1 trong phiên này.', 'warning');
+      return;
+    }
+    setWordSourceName(`Danh mục hiện tại (${projectName || 'vừa tạo'})`);
+    setWordListBB(listBienBan);
+    setWordNhatKy(nhatKy);
+    if (projectName) updateWordMeta('projectTitle', projectName);
+    notify(`Đã lấy ${listBienBan.length} mục biên bản & ${nhatKy.length} ngày nhật ký từ Ô 1.`, 'success');
+  };
+
+  const handleExportWordDoc = async (mode: 'nhat_ky' | 'phieu_bbnt') => {
+    const targetNK = wordNhatKy.length > 0 ? wordNhatKy : nhatKy;
+    const targetBB = wordListBB.length > 0 ? wordListBB : listBienBan;
+    if (mode === 'nhat_ky' && targetNK.length === 0) {
+      notify('Chưa có dữ liệu Nhật ký. Hãy nạp file Danh mục (.xlsx) hoặc tạo ở Ô 1 trước.', 'warning');
+      return;
+    }
+    if (mode === 'phieu_bbnt' && targetBB.length === 0) {
+      notify('Chưa có dữ liệu List biên bản. Hãy nạp file Danh mục (.xlsx) hoặc tạo ở Ô 1 trước.', 'warning');
+      return;
+    }
+    setWordBusy(true);
+    try {
+      let tplBuf = customDocxBuf;
+      if (!tplBuf) {
+        const tplUrl = mode === 'nhat_ky' ? './templates/nhat_ky_thi_cong.docx' : './templates/phieu_yc_bbnt.docx';
+        const resp = await fetch(tplUrl);
+        if (!resp.ok) throw new Error(`Không tải được file mẫu mặc định (${resp.status}).`);
+        tplBuf = await resp.arrayBuffer();
+      }
+      const blob =
+        mode === 'nhat_ky'
+          ? await generateNhatKyWordDocx(tplBuf, targetNK, wordMeta)
+          : await generatePhieuAndBbntWordDocx(tplBuf, targetBB, wordMeta);
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = mode === 'nhat_ky' ? 'Nhat_ky_thi_cong_hoan_chinh.docx' : 'Phieu_YCNT_va_BBNT_CVXD.docx';
+      a.click();
+      URL.revokeObjectURL(url);
+      notify('Đã xuất file Word (.docx) thành công!', 'success');
+    } catch (err) {
+      notify(`Lỗi xuất Word: ${err instanceof Error ? err.message : String(err)}`, 'warning');
+    } finally {
+      setWordBusy(false);
+    }
+  };
 
   const allRangeDays = useMemo(() => enumerateDays(startDate, endDate), [startDate, endDate]);
 
@@ -334,8 +436,8 @@ export function BienBanDesignerView({ notify }: Props) {
               key={card.id}
               type="button"
               onClick={() => {
-                if (card.ready) {
-                  setActiveTool('danh_muc_dt');
+                if (card.ready && (card.id === 'danh_muc_dt' || card.id === 'nhat_ky_thi_cong' || card.id === 'tron_bien_ban_word')) {
+                  setActiveTool(card.id);
                 } else {
                   notify(`Mục "${card.title}" đã được tạo khung chờ — gửi file mẫu cho trợ lý để kích hoạt nhé!`, 'info');
                 }
@@ -379,6 +481,217 @@ export function BienBanDesignerView({ notify }: Props) {
               </div>
             </button>
           ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (activeTool === 'nhat_ky_thi_cong' || activeTool === 'tron_bien_ban_word') {
+    const isDiary = activeTool === 'nhat_ky_thi_cong';
+    const activeNK = wordNhatKy.length > 0 ? wordNhatKy : nhatKy;
+    const activeBB = wordListBB.length > 0 ? wordListBB : listBienBan;
+
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveTool('hub')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Danh sách loại biên bản
+            </button>
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                {isDiary ? 'Xuất Nhật ký thi công chi tiết (.docx)' : 'Trộn Phiếu Yêu cầu & Biên bản Nghiệm thu (.docx)'}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {isDiary
+                  ? 'Từ sheet Nhật ký trong file Danh mục → xuất từng trang Nhật ký thi công giữ nguyên form mẫu.'
+                  : 'Từ sheet List bien ban trong file Danh mục → xuất trọn bộ Phiếu YCNT + BBNT-CVXD.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={wordBusy}
+            onClick={() => handleExportWordDoc(isDiary ? 'nhat_ky' : 'phieu_bbnt')}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+          >
+            <Download className="h-4 w-4" />
+            {wordBusy ? 'Đang tạo file Word...' : isDiary ? 'Xuất Nhật ký thi công (.docx)' : 'Xuất Phiếu YC + BBNT (.docx)'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold text-slate-900">1. Chọn file Danh mục (.xlsx / .xls) đã duyệt</span>
+              {(listBienBan.length > 0 || nhatKy.length > 0) && (
+                <button
+                  type="button"
+                  onClick={handleUseCurrentDanhMuc}
+                  className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                >
+                  Dùng Danh mục vừa tạo ở Ô 1
+                </button>
+              )}
+            </div>
+            <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/40 p-4 text-center hover:bg-emerald-50 cursor-pointer">
+              <Upload className="h-6 w-6 text-emerald-600" />
+              <span className="mt-2 text-sm font-semibold text-slate-800">
+                {wordSourceName ? wordSourceName : 'Chọn file Danh mục (.xlsx / .xls) từ máy'}
+              </span>
+              <span className="mt-1 text-xs text-slate-500">
+                Hiện có: {activeBB.length} mục biên bản • {activeNK.length} ngày nhật ký
+              </span>
+              <input
+                type="file"
+                accept=".xlsx,.xls,.xlsm"
+                className="hidden"
+                onChange={(e) => handleLoadDanhMucForWord(e.target.files?.[0])}
+              />
+            </label>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold text-slate-900">2. File Word mẫu (.docx)</span>
+              {customDocxName && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomDocxName('');
+                    setCustomDocxBuf(null);
+                  }}
+                  className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                >
+                  Quay về mẫu mặc định
+                </button>
+              )}
+            </div>
+            <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/60 p-4 text-center hover:bg-slate-100 cursor-pointer">
+              <FileText className="h-6 w-6 text-slate-600" />
+              <span className="mt-2 text-sm font-semibold text-slate-800">
+                {customDocxName
+                  ? `Mẫu riêng: ${customDocxName}`
+                  : isDiary
+                    ? 'Đang dùng mẫu chuẩn: Nhat_ky_thi_cong.docx'
+                    : 'Đang dùng mẫu chuẩn: 5. Phieu YCNT+BBNT-CVXD.docx'}
+              </span>
+              <span className="mt-1 text-xs text-slate-500">Bấm vào đây nếu muốn đổi sang file mẫu .docx khác</span>
+              <input
+                type="file"
+                accept=".docx"
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  setCustomDocxName(f.name);
+                  setCustomDocxBuf(await f.arrayBuffer());
+                  notify(`Đã nạp mẫu Word riêng: ${f.name}`, 'success');
+                }}
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          <div className="text-sm font-bold text-slate-900">3. Thông tin công trình & Thành phần ký (tự lưu cho lần sau)</div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Tỉnh / Địa danh</label>
+              <input
+                type="text"
+                value={wordMeta.province}
+                onChange={(e) => updateWordMeta('province', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Tên gói thầu</label>
+              <input
+                type="text"
+                value={wordMeta.packageName}
+                onChange={(e) => updateWordMeta('packageName', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Hạng mục / Tên công trình</label>
+              <input
+                type="text"
+                value={wordMeta.projectTitle}
+                onChange={(e) => updateWordMeta('projectTitle', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Đơn vị TVGS</label>
+              <input
+                type="text"
+                value={wordMeta.tvgsCompany}
+                onChange={(e) => updateWordMeta('tvgsCompany', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Đơn vị thi công</label>
+              <input
+                type="text"
+                value={wordMeta.contractorLead}
+                onChange={(e) => updateWordMeta('contractorLead', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Chỉ huy trưởng / KT thi công</label>
+              <input
+                type="text"
+                value={wordMeta.contractorCommander}
+                onChange={(e) => updateWordMeta('contractorCommander', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Giám sát viên (TVGS)</label>
+              <input
+                type="text"
+                value={wordMeta.tvgsPerson2}
+                onChange={(e) => updateWordMeta('tvgsPerson2', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Hạt QLĐĐ khu vực</label>
+              <input
+                type="text"
+                value={wordMeta.hatQlddName}
+                onChange={(e) => updateWordMeta('hatQlddName', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ Hạt QLĐĐ 1</label>
+              <input
+                type="text"
+                value={wordMeta.hatQlddPerson1}
+                onChange={(e) => updateWordMeta('hatQlddPerson1', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ CĐT (Nhật ký)</label>
+              <input
+                type="text"
+                value={wordMeta.investorPerson}
+                onChange={(e) => updateWordMeta('investorPerson', e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+          </div>
         </div>
       </div>
     );
