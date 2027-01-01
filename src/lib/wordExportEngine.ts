@@ -9,14 +9,16 @@ export interface WordExportMeta {
   packageName: string;
   projectTitle: string;
   contractInfo: string;
+  decreeInfo: string;
   investorName: string;
   investorPerson: string;
+  qlsdUnit: string;
   qlsdPerson: string;
-  hatQlddName: string;
-  hatQlddPerson1: string;
-  hatQlddRole1: string;
-  hatQlddPerson2: string;
-  hatQlddRole2: string;
+  coordUnitLabel: string;
+  coordPerson1: string;
+  coordRole1: string;
+  coordPerson2: string;
+  coordRole2: string;
   tvgsCompany: string;
   tvgsPerson1: string;
   tvgsRole1: string;
@@ -31,29 +33,31 @@ export interface WordExportMeta {
 }
 
 export const DEFAULT_WORD_META: WordExportMeta = {
-  province: 'Hưng Yên',
+  province: '',
   packageName: '',
   projectTitle: '',
   contractInfo: '',
+  decreeInfo: '',
   investorName: '',
   investorPerson: '',
+  qlsdUnit: '',
   qlsdPerson: '',
-  hatQlddName: '',
-  hatQlddPerson1: '',
-  hatQlddRole1: 'Cán bộ giám sát',
-  hatQlddPerson2: '',
-  hatQlddRole2: 'Cán bộ giám sát',
+  coordUnitLabel: '',
+  coordPerson1: '',
+  coordRole1: '',
+  coordPerson2: '',
+  coordRole2: '',
   tvgsCompany: '',
   tvgsPerson1: '',
-  tvgsRole1: 'Giám sát trưởng',
+  tvgsRole1: '',
   tvgsPerson2: '',
-  tvgsRole2: 'Giám sát viên',
+  tvgsRole2: '',
   contractorGroup: '',
   contractorLead: '',
   contractorCommander: '',
-  contractorCommanderRole: 'Chỉ huy trưởng công trình',
+  contractorCommanderRole: '',
   contractorTech2: '',
-  contractorTech2Role: 'Cán bộ kỹ thuật',
+  contractorTech2Role: '',
 };
 
 function cleanStr(v: unknown): string {
@@ -324,13 +328,19 @@ export async function generateNhatKyWordDocx(
       }
     }
 
-    // Chỉ thay tên cán bộ khi người dùng có nhập
-    if (meta.hatQlddName.trim()) {
-      replaceTextInNode(doc, wrapper, 'Đ D. HẠT QLĐĐ TIỀN HẢI', `ĐD. ${meta.hatQlddName.trim().toUpperCase()}`);
+    // Chỉ thay tên đơn vị & cán bộ khi người dùng có nhập (chung cho mọi loại công trình)
+    if (meta.investorName.trim()) {
+      replaceTextInNode(doc, wrapper, 'Đ D. CHỦ ĐẦU TƯ', `ĐD. ${meta.investorName.trim().toUpperCase()}`);
+    }
+    if (meta.qlsdUnit.trim()) {
+      replaceTextInNode(doc, wrapper, 'Đ D. ĐƠN VỊ QL&SD', `ĐD. ${meta.qlsdUnit.trim().toUpperCase()}`);
+    }
+    if (meta.coordUnitLabel.trim()) {
+      replaceTextInNode(doc, wrapper, 'Đ D. HẠT QLĐĐ TIỀN HẢI', `ĐD. ${meta.coordUnitLabel.trim().toUpperCase()}`);
     }
     if (meta.investorPerson.trim()) replaceTextInNode(doc, wrapper, 'Trần Đức Thọ', meta.investorPerson.trim());
     if (meta.qlsdPerson.trim()) replaceTextInNode(doc, wrapper, 'Nguyễn Thị Phương', meta.qlsdPerson.trim());
-    if (meta.hatQlddPerson1.trim()) replaceTextInNode(doc, wrapper, 'Bùi Thị Liễu', meta.hatQlddPerson1.trim());
+    if (meta.coordPerson1.trim()) replaceTextInNode(doc, wrapper, 'Bùi Thị Liễu', meta.coordPerson1.trim());
     if (meta.contractorCommander.trim()) replaceTextInNode(doc, wrapper, 'Đoàn Mạnh Tường', meta.contractorCommander.trim());
 
     for (const ch of Array.from(wrapper.childNodes)) {
@@ -398,9 +408,9 @@ export async function generatePhieuAndBbntWordDocx(
     };
     const tStart = parseTime(row.tu, '14', '30');
     const tEnd = parseTime(row.den, '15', '30');
-    const province = meta.province.trim() || 'Hưng Yên';
+    const province = meta.province.trim() || '......';
 
-    // Chỉ thay thông tin công trình khi người dùng có nhập
+    // Thay thông tin công trình chung cho mọi dự án khi người dùng có nhập
     if (meta.packageName.trim()) {
       replaceTextInNode(
         doc,
@@ -413,6 +423,25 @@ export async function generatePhieuAndBbntWordDocx(
       replaceTextInNode(doc, wrapper, 'Sửa chữa, gia cố mặt đê, mái đê đoạn từ', meta.projectTitle.trim());
       replaceTextInNode(doc, wrapper, 'K9+300-K9+930 đê Hữu Trà Lý xã Thư Trì', '');
     }
+    if (meta.contractInfo.trim()) {
+      replaceTextInNode(
+        doc,
+        wrapper,
+        'HD2600247658_2609291045 ngày 1/10/2026',
+        meta.contractInfo.trim()
+      );
+    }
+    if (meta.decreeInfo.trim()) {
+      replaceTextInNode(
+        doc,
+        wrapper,
+        'Nghị định số 207/2026/NĐ-CP ngày 15/6/2026 Quy định chi tiết một số điều của Luật Xây dựng về quản lý chất lượng, thi công xây dựng và bảo trì công trình xây dựng',
+        meta.decreeInfo.trim()
+      );
+    }
+    if (meta.investorName.trim()) {
+      replaceTextInNode(doc, wrapper, 'Chi cục thủy lợi tỉnh Hưng Yên', meta.investorName.trim());
+    }
     if (meta.tvgsCompany.trim()) {
       replaceTextInNode(doc, wrapper, 'Công ty TNHH Tư vấn và xây dựng Thái Hưng', meta.tvgsCompany.trim());
       replaceTextInNode(doc, wrapper, 'Công ty TNHH tư vấn và xây dựng Thái Hưng', meta.tvgsCompany.trim());
@@ -424,9 +453,11 @@ export async function generatePhieuAndBbntWordDocx(
     if (meta.contractorLead.trim()) {
       replaceTextInNode(doc, wrapper, 'Công ty Cổ phần Xây dựng Hải Phong', meta.contractorLead.trim());
     }
-    if (meta.hatQlddName.trim()) {
-      replaceTextInNode(doc, wrapper, 'Hạt QLĐĐ khu vực ….', meta.hatQlddName.trim());
-      replaceTextInNode(doc, wrapper, 'HẠT QLĐĐ KHU VỰC VŨ THƯ', meta.hatQlddName.trim().toUpperCase());
+    if (meta.coordUnitLabel.trim()) {
+      replaceTextInNode(doc, wrapper, 'b. Hạt QLĐĐ khu vực....', `b. ${meta.coordUnitLabel.trim()}`);
+      replaceTextInNode(doc, wrapper, 'Hạt QLĐĐ khu vực ….', meta.coordUnitLabel.trim());
+      replaceTextInNode(doc, wrapper, 'HẠT QLĐĐ KHU VỰC VŨ THƯ', meta.coordUnitLabel.trim().toUpperCase());
+      replaceTextInNode(doc, wrapper, '- Hạt QLĐĐ khu vực ......... (để phối hợp);', `- ${meta.coordUnitLabel.trim()} (để phối hợp);`);
     }
 
     // Kiểm tra xem mẫu có dòng "2. Vị trí:" riêng hay không
@@ -502,26 +533,28 @@ export async function generatePhieuAndBbntWordDocx(
       // 5. Thành phần tham gia — giữ khoảng cách / tab rõ ràng trước "Chức vụ:" và chỉ thay khi có nhập
       else if (/Bùi Bảo Việt/i.test(txt)) {
         const name = meta.tvgsPerson2.trim() || '........................';
-        const role = meta.tvgsRole2.trim() || 'Giám sát viên';
+        const role = meta.tvgsRole2.trim() || '........................';
         setParagraphText(doc, p, `- Ông/Bà: ${name}\tChức vụ: ${role}`);
-      } else if (/^-\s*Ông:.*Chức vụ:/i.test(trimmed) && meta.tvgsPerson1.trim()) {
-        const role = meta.tvgsRole1.trim() || 'Giám sát trưởng';
-        setParagraphText(doc, p, `- Ông/Bà: ${meta.tvgsPerson1.trim()}\tChức vụ: ${role}`);
+      } else if (/^-\s*Ông:.*Chức vụ:/i.test(trimmed) && (meta.tvgsPerson1.trim() || meta.tvgsRole1.trim())) {
+        const name = meta.tvgsPerson1.trim() || '........................';
+        const role = meta.tvgsRole1.trim() || '........................';
+        setParagraphText(doc, p, `- Ông/Bà: ${name}\tChức vụ: ${role}`);
       } else if (/Trương Văn Linh/i.test(txt)) {
-        const name = meta.hatQlddPerson1.trim() || '........................';
-        const role = meta.hatQlddRole1.trim() || 'Cán bộ giám sát';
+        const name = meta.coordPerson1.trim() || '........................';
+        const role = meta.coordRole1.trim() || '........................';
         setParagraphText(doc, p, `- Ông/Bà: ${name}\tChức vụ: ${role}`);
       } else if (/Nguyễn Đức Đạt/i.test(txt)) {
-        const name = meta.hatQlddPerson2.trim() || '........................';
-        const role = meta.hatQlddRole2.trim() || 'Cán bộ giám sát';
+        const name = meta.coordPerson2.trim() || '........................';
+        const role = meta.coordRole2.trim() || '........................';
         setParagraphText(doc, p, `- Ông/Bà: ${name}\tChức vụ: ${role}`);
       } else if (/Hoàng Trọng Quỳnh/i.test(txt)) {
         const name = meta.contractorCommander.trim() || '........................';
-        const role = meta.contractorCommanderRole.trim() || 'Chỉ huy trưởng công trình';
+        const role = meta.contractorCommanderRole.trim() || '........................';
         setParagraphText(doc, p, `+ Ông/Bà: ${name}\tChức vụ: ${role}`);
-      } else if (/^\+\s*Ông:.*Chức vụ:/i.test(trimmed) && meta.contractorTech2.trim()) {
-        const role = meta.contractorTech2Role.trim() || 'Cán bộ kỹ thuật';
-        setParagraphText(doc, p, `+ Ông/Bà: ${meta.contractorTech2.trim()}\tChức vụ: ${role}`);
+      } else if (/^\+\s*Ông:.*Chức vụ:/i.test(trimmed) && (meta.contractorTech2.trim() || meta.contractorTech2Role.trim())) {
+        const name = meta.contractorTech2.trim() || '........................';
+        const role = meta.contractorTech2Role.trim() || '........................';
+        setParagraphText(doc, p, `+ Ông/Bà: ${name}\tChức vụ: ${role}`);
       }
       // 6. Đánh giá chất lượng
       else if (/Đánh giá về chất lượng công việc xây dựng:/i.test(txt) && row.noiDung) {
@@ -536,11 +569,11 @@ export async function generatePhieuAndBbntWordDocx(
     if (meta.tvgsPerson2.trim()) {
       replaceTextInNode(doc, wrapper, 'Bùi Bảo Việt', meta.tvgsPerson2.trim());
     }
-    if (meta.hatQlddPerson1.trim()) {
-      replaceTextInNode(doc, wrapper, 'Trương Văn Linh', meta.hatQlddPerson1.trim());
+    if (meta.coordPerson1.trim()) {
+      replaceTextInNode(doc, wrapper, 'Trương Văn Linh', meta.coordPerson1.trim());
     }
-    if (meta.hatQlddPerson2.trim()) {
-      replaceTextInNode(doc, wrapper, 'Nguyễn Đức Đạt', meta.hatQlddPerson2.trim());
+    if (meta.coordPerson2.trim()) {
+      replaceTextInNode(doc, wrapper, 'Nguyễn Đức Đạt', meta.coordPerson2.trim());
     }
 
     for (const ch of Array.from(wrapper.childNodes)) {
