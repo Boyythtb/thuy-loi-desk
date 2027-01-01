@@ -189,6 +189,41 @@ export function BienBanDesignerView({ notify }: Props) {
     });
   };
 
+  const syncParsedExcelWithDates = (
+    bb: DanhMucRow[],
+    nk: NhatKyRow[],
+    fallbackLoc = 'Tại công trình'
+  ): { bb: DanhMucRow[]; nk: NhatKyRow[]; lm: LayMauRow[]; didAutoSync: boolean } => {
+    const parseToIso = (dStr: string): string | null => {
+      const m = dStr.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (!m) return null;
+      return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    };
+    const hasStartEnd = bb.some((r) => Boolean(parseToIso(r.ngayBatDau) && parseToIso(r.ngayKetThuc)));
+    if (!hasStartEnd) {
+      return { bb, nk, lm: [], didAutoSync: false };
+    }
+    const allIsos: string[] = [];
+    for (const r of bb) {
+      const s = parseToIso(r.ngayBatDau);
+      const e = parseToIso(r.ngayKetThuc);
+      if (s) allIsos.push(s);
+      if (e) allIsos.push(e);
+    }
+    for (const d of nk) {
+      allIsos.push(`${d.namNT}-${String(d.thangNT).padStart(2, '0')}-${String(d.ngayNT).padStart(2, '0')}`);
+    }
+    allIsos.sort();
+    const minIso = allIsos[0] || startDate;
+    const maxIso = allIsos[allIsos.length - 1] || endDate;
+    const rainIsos = nk
+      .filter((d) => d.isRain)
+      .map((d) => `${d.namNT}-${String(d.thangNT).padStart(2, '0')}-${String(d.ngayNT).padStart(2, '0')}`);
+
+    const synced = syncNhatKyAndLayMauFromList(bb, minIso, maxIso, rainIsos, fallbackLoc);
+    return { bb: synced.listBienBan, nk: synced.nhatKy, lm: synced.layMau, didAutoSync: true };
+  };
+
   const handleLoadDanhMucForWord = async (file: File | null | undefined) => {
     if (!file) return;
     try {
@@ -198,12 +233,43 @@ export function BienBanDesignerView({ notify }: Props) {
         notify('Không đọc được sheet List bien ban hoặc Nhật ký trong file Excel này.', 'warning');
         return;
       }
+      const synced = syncParsedExcelWithDates(parsed.listBienBan, parsed.nhatKy, locationDefault || 'Tại công trình');
       setWordSourceName(file.name);
-      setWordListBB(parsed.listBienBan);
-      setWordNhatKy(parsed.nhatKy);
-      notify(`Đã nạp ${parsed.listBienBan.length} mục biên bản & ${parsed.nhatKy.length} ngày nhật ký.`, 'success');
+      setWordListBB(synced.bb);
+      setWordNhatKy(synced.nk);
+      notify(
+        synced.didAutoSync
+          ? `Đã nạp ${synced.bb.length} mục biên bản & tự động đồng bộ lại ${synced.nk.length} ngày Nhật ký theo Ngày bắt đầu → Ngày kết thúc trong file Excel!`
+          : `Đã nạp ${parsed.listBienBan.length} mục biên bản & ${parsed.nhatKy.length} ngày nhật ký.`,
+        'success'
+      );
     } catch (err) {
       notify(`Lỗi đọc file Danh mục: ${err instanceof Error ? err.message : String(err)}`, 'warning');
+    }
+  };
+
+  const handleReloadEditedExcelInDesigner = async (file: File | null | undefined) => {
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = parseDanhMucExcel(buf);
+      if (parsed.listBienBan.length === 0) {
+        notify('Không tìm thấy dữ liệu trong sheet List bien ban của file Excel này.', 'warning');
+        return;
+      }
+      const synced = syncParsedExcelWithDates(parsed.listBienBan, parsed.nhatKy, locationDefault || 'Tại công trình');
+      setListBienBan(synced.bb);
+      setNhatKy(synced.nk);
+      setLayMau(synced.lm);
+      setPreviewTab('nk');
+      notify(
+        synced.didAutoSync
+          ? `Đã đọc file ${file.name} & tự động chạy lại ${synced.nk.length} ngày Nhật ký + ${synced.lm.length} Lấy mẫu theo List bien ban!`
+          : `Đã nạp ${synced.bb.length} dòng từ ${file.name}.`,
+        'success'
+      );
+    } catch (err) {
+      notify(`Lỗi đọc file Excel: ${err instanceof Error ? err.message : String(err)}`, 'warning');
     }
   };
 
@@ -1456,14 +1522,29 @@ export function BienBanDesignerView({ notify }: Props) {
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
-            >
-              <Download className="h-4 w-4" />
-              Xuất file Excel (.xlsx)
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
+                <Upload className="h-4 w-4 text-sky-600" />
+                Nạp lại Excel đã sửa
+                <input
+                  type="file"
+                  accept=".xlsx,.xls"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleReloadEditedExcelInDesigner(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
+              >
+                <Download className="h-4 w-4" />
+                Xuất file Excel (.xlsx)
+              </button>
+            </div>
           </div>
 
           {previewTab === 'bb' && (

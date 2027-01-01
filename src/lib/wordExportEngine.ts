@@ -97,6 +97,8 @@ export function parseDanhMucExcel(buffer: ArrayBuffer): {
     const cNamYC = findCol(hdr, /năm\s*yc/i, cNgayYC + 2);
     const cTu = findCol(hdr, /^từ$/i, cNamYC + 1);
     const cDen = findCol(hdr, /^đến$/i, cTu + 1);
+    const cNgayBatDau = hdr.findIndex((h) => /ngày bắt đầu/i.test(h));
+    const cNgayKetThuc = hdr.findIndex((h) => /ngày kết thúc/i.test(h));
     const cNoiDung = findCol(hdr, /nội dung/i, hdr.length > 15 ? 18 : cDen + 1);
 
     for (let i = 1; i < rows.length; i++) {
@@ -115,9 +117,9 @@ export function parseDanhMucExcel(buffer: ArrayBuffer): {
         namYC: toNumOrEmpty(r[cNamYC]),
         tu: cleanStr(r[cTu]) || '14h30',
         den: cleanStr(r[cDen]) || '15h30',
-        ngayBatDau: hdr.length > 15 ? cleanStr(r[11]) : '',
+        ngayBatDau: cNgayBatDau >= 0 ? cleanStr(r[cNgayBatDau]) : '',
         soNgay: hdr.length > 15 ? toNumOrEmpty(r[12]) : '',
-        ngayKetThuc: hdr.length > 15 ? cleanStr(r[13]) : '',
+        ngayKetThuc: cNgayKetThuc >= 0 ? cleanStr(r[cNgayKetThuc]) : '',
         ngayLayMauDoChat: hdr.length > 15 ? cleanStr(r[14]) : '',
         viTriLayMauPS: hdr.length > 15 ? cleanStr(r[15]) : '',
         viTriLayMauPD: hdr.length > 15 ? cleanStr(r[16]) : '',
