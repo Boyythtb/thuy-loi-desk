@@ -200,7 +200,7 @@ export function BienBanDesignerView({ notify }: Props) {
 
   // State cho Ô 4: Tổng hợp KL Hoàn thành & Diễn toán cả năm
   const [klHangMucs, setKlHangMucs] = useState<KlHangMuc[]>([]);
-  const [klSubTab, setKlSubTab] = useState<'hang_muc' | 'thong_tin'>('hang_muc');
+  const [klShowMeta, setKlShowMeta] = useState(false);
   const [klBusy, setKlBusy] = useState(false);
   const [klMeta, setKlMeta] = useState<KlMetaInfo>(() => {
     try {
@@ -837,8 +837,8 @@ export function BienBanDesignerView({ notify }: Props) {
               Quay lại
             </button>
             <div>
-              <h2 className="text-lg font-bold text-slate-900">Tổng hợp KL Hoàn thành & Diễn toán cả năm</h2>
-              <p className="text-xs text-slate-500">Xuất Excel 3 sheet: KL công trình hoàn thành • Diễn toán (10 cột) • Công trình hoàn thành</p>
+              <h2 className="text-lg font-bold text-slate-900">Tổng hợp Diễn toán & KL Hoàn thành</h2>
+              <p className="text-xs text-slate-500">Chỉ cần chọn thư mục hoặc file KL / DT là xuất ngay file Excel 3 sheet.</p>
             </div>
           </div>
           <button
@@ -852,193 +852,179 @@ export function BienBanDesignerView({ notify }: Props) {
           </button>
         </div>
 
-        {/* 2 Tab gọn gàng */}
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm w-fit">
-          <button
-            type="button"
-            onClick={() => setKlSubTab('hang_muc')}
-            className={`rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
-              klSubTab === 'hang_muc'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            1. Thư mục / File KL & DT ({selectedHms.length}/{klHangMucs.length} HM)
-          </button>
-          <button
-            type="button"
-            onClick={() => setKlSubTab('thong_tin')}
-            className={`rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
-              klSubTab === 'thong_tin'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            2. Thông tin Gói thầu & Thành phần ký ({klMeta.hatList.length} Hạt)
-          </button>
-        </div>
-
-        {klSubTab === 'hang_muc' ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-            {/* Khu vực nạp gọn 1 khối */}
-            <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/40 px-5 py-6 text-center space-y-3">
-              <label className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 cursor-pointer">
-                <Layers className="h-4 w-4" />
-                Chọn cả thư mục Dự toán (VD: 0.DT...)
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          {/* Khu vực nạp gọn 1 khối */}
+          <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/40 px-5 py-7 text-center space-y-3">
+            <label className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 cursor-pointer">
+              <Layers className="h-4 w-4" />
+              Chọn cả thư mục Dự toán (VD: 0.DT...)
+              <input
+                type="file"
+                multiple
+                {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+                className="hidden"
+                onChange={(e) => {
+                  handleFolderUploadForKl(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-slate-600">
+              <label className="font-semibold text-emerald-700 hover:underline cursor-pointer">
+                + Thêm 1 bộ file lẻ (DT + KL)
                 <input
                   type="file"
+                  accept=".xlsx,.xlsm,.xls"
                   multiple
-                  {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
                   className="hidden"
                   onChange={(e) => {
-                    handleFolderUploadForKl(e.target.files);
+                    handleUploadHangMucBundle(e.target.files);
                     e.target.value = '';
                   }}
                 />
               </label>
-              <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-slate-600">
-                <label className="font-semibold text-emerald-700 hover:underline cursor-pointer">
-                  + Thêm 1 bộ file lẻ (DT + KL)
-                  <input
-                    type="file"
-                    accept=".xlsx,.xlsm,.xls"
-                    multiple
-                    className="hidden"
-                    onChange={(e) => {
-                      handleUploadHangMucBundle(e.target.files);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
-                <span>•</span>
-                <label className="font-semibold text-sky-700 hover:underline cursor-pointer">
-                  + Chọn nhiều file (mỗi file = 1 Hạng mục)
-                  <input
-                    type="file"
-                    accept=".xlsx,.xlsm,.xls"
-                    multiple
-                    className="hidden"
-                    onChange={(e) => {
-                      handleQuickMultiHangMuc(e.target.files);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
-              </div>
+              <span>•</span>
+              <label className="font-semibold text-sky-700 hover:underline cursor-pointer">
+                + Chọn nhiều file (mỗi file = 1 Hạng mục)
+                <input
+                  type="file"
+                  accept=".xlsx,.xlsm,.xls"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    handleQuickMultiHangMuc(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
             </div>
+          </div>
 
-            {/* Danh sách Hạng mục */}
-            {klHangMucs.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-slate-600">
-                    Đang chọn <strong className="text-emerald-700">{selectedHms.length}/{klHangMucs.length}</strong> Hạng mục • <strong>{totalItems}</strong> đầu việc
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setKlHangMucs((prev) => prev.map((x) => ({ ...x, enabled: true })))}
-                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                    >
-                      Chọn tất cả
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setKlHangMucs((prev) => prev.map((x) => ({ ...x, enabled: false })))}
-                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                    >
-                      Bỏ chọn hết
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setKlHangMucs([])}
-                      className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
-                    >
-                      Xóa danh sách
-                    </button>
-                  </div>
+          {/* Danh sách Hạng mục */}
+          {klHangMucs.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-600">
+                  Đang chọn <strong className="text-emerald-700">{selectedHms.length}/{klHangMucs.length}</strong> Hạng mục • <strong>{totalItems}</strong> đầu việc
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setKlHangMucs((prev) => prev.map((x) => ({ ...x, enabled: true })))}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Chọn tất cả
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setKlHangMucs((prev) => prev.map((x) => ({ ...x, enabled: false })))}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Bỏ chọn hết
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setKlHangMucs([])}
+                    className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                  >
+                    Xóa danh sách
+                  </button>
                 </div>
+              </div>
 
-                <div className="max-h-[440px] overflow-y-auto space-y-2 pr-1">
-                  {klHangMucs.map((hm, idx) => {
-                    const count = hm.subSections.reduce((s, sub) => s + sub.items.length, 0);
-                    const isEnabled = hm.enabled !== false;
-                    return (
-                      <div
-                        key={hm.id}
-                        className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center gap-2.5 ${
-                          isEnabled ? 'border-slate-200 bg-slate-50/60' : 'border-slate-200 bg-slate-100/50 opacity-55'
-                        }`}
-                      >
+              <div className="max-h-[440px] overflow-y-auto space-y-2 pr-1">
+                {klHangMucs.map((hm, idx) => {
+                  const count = hm.subSections.reduce((s, sub) => s + sub.items.length, 0);
+                  const isEnabled = hm.enabled !== false;
+                  return (
+                    <div
+                      key={hm.id}
+                      className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center gap-2.5 ${
+                        isEnabled ? 'border-slate-200 bg-slate-50/60' : 'border-slate-200 bg-slate-100/50 opacity-55'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isEnabled}
+                        onChange={(e) =>
+                          setKlHangMucs((prev) => prev.map((x, i) => (i === idx ? { ...x, enabled: e.target.checked } : x)))
+                        }
+                        className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                      />
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-600 text-[11px] font-bold text-white">
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-[240px] flex-1">
                         <input
-                          type="checkbox"
-                          checked={isEnabled}
+                          type="text"
+                          value={hm.title}
                           onChange={(e) =>
-                            setKlHangMucs((prev) => prev.map((x, i) => (i === idx ? { ...x, enabled: e.target.checked } : x)))
+                            setKlHangMucs((prev) => prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))
                           }
-                          className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 focus:border-emerald-500 focus:outline-none"
                         />
-                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-600 text-[11px] font-bold text-white">
-                          {idx + 1}
-                        </span>
-                        <div className="min-w-[240px] flex-1">
-                          <input
-                            type="text"
-                            value={hm.title}
-                            onChange={(e) =>
-                              setKlHangMucs((prev) => prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))
-                            }
-                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 focus:border-emerald-500 focus:outline-none"
-                          />
-                          <div className="mt-0.5 text-[11px] text-slate-500 truncate">
-                            {hm.subSections.length} tiểu mục • {count} đầu việc • {hm.sourceFiles.join(', ')}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={idx === 0}
-                            onClick={() =>
-                              setKlHangMucs((prev) => {
-                                const next = [...prev];
-                                [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                                return next;
-                              })
-                            }
-                            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-600 disabled:opacity-30 cursor-pointer"
-                          >
-                            ↑
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === klHangMucs.length - 1}
-                            onClick={() =>
-                              setKlHangMucs((prev) => {
-                                const next = [...prev];
-                                [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
-                                return next;
-                              })
-                            }
-                            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-600 disabled:opacity-30 cursor-pointer"
-                          >
-                            ↓
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setKlHangMucs((prev) => prev.filter((_, i) => i !== idx))}
-                            className="rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-xs font-bold text-rose-600 hover:bg-rose-100 cursor-pointer"
-                          >
-                            ×
-                          </button>
+                        <div className="mt-0.5 text-[11px] text-slate-500 truncate">
+                          {hm.subSections.length} tiểu mục • {count} đầu việc • {hm.sourceFiles.join(', ')}
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() =>
+                            setKlHangMucs((prev) => {
+                              const next = [...prev];
+                              [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                              return next;
+                            })
+                          }
+                          className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-600 disabled:opacity-30 cursor-pointer"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === klHangMucs.length - 1}
+                          onClick={() =>
+                            setKlHangMucs((prev) => {
+                              const next = [...prev];
+                              [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                              return next;
+                            })
+                          }
+                          className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-600 disabled:opacity-30 cursor-pointer"
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setKlHangMucs((prev) => prev.filter((_, i) => i !== idx))}
+                          className="rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-xs font-bold text-rose-600 hover:bg-rose-100 cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            )}
-          </div>
-        ) : (
+            </div>
+          )}
+        </div>
+
+        {/* Tùy chọn thông tin & chữ ký (ẩn gọn mặc định) */}
+        <div className="rounded-2xl border border-slate-200 bg-white px-5 py-3 shadow-sm">
+          <button
+            type="button"
+            onClick={() => setKlShowMeta((v) => !v)}
+            className="flex w-full items-center justify-between text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+          >
+            <span>{klShowMeta ? '▾' : '▸'} Tùy chỉnh tiêu đề gói thầu & thành phần ký (không bắt buộc — mặc định bỏ qua)</span>
+            <span className="text-[11px] text-slate-400">{klShowMeta ? 'Thu gọn' : 'Mở rộng'}</span>
+          </button>
+        </div>
+
+        {klShowMeta && (
           <div className="space-y-4">
             {/* Gói thầu & Pháp lý */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
