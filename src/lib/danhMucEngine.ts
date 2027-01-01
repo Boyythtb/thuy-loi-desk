@@ -241,20 +241,40 @@ export function parseDtWorkbook(buffer: ArrayBuffer): ParsedDtSummary {
       if (vtGroup === 'may') machines.push({ code, name, unit, volume: kl });
     }
   } else if (isGxd) {
+    const isGxdTypeNoise = (s: string) =>
+      /^(\d+\s*)?Công trình\s+(dân dụng|giao thông|thủy lợi|công nghiệp|hạ tầng|tu bổ)/i.test(s) ||
+      /^Cấp công trình/i.test(s);
     if (wb.Sheets['Ts']) {
       const ts = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets['Ts'], { header: 1, defval: '' });
-      for (const r of ts.slice(0, 15)) {
-        const line = r.map(cleanText).filter(Boolean).join(' ');
-        if (/CÔNG TRÌNH:/i.test(line)) {
-          projectName = line.replace(/.*CÔNG TRÌNH:\s*/i, '').trim();
-          break;
-        }
+      let tsCongTrinh = '';
+      let tsHangMuc = '';
+      let tsDuAn = '';
+      for (const r of ts.slice(0, 20)) {
+        const label = cleanText(r[0]);
+        const val = cleanText(r[1]);
+        if (!val || isGxdTypeNoise(val)) continue;
+        if (/^CÔNG TRÌNH:/i.test(label) && !tsCongTrinh) tsCongTrinh = val;
+        else if (/^HẠNG MỤC:/i.test(label) && !tsHangMuc) tsHangMuc = val;
+        else if (/^DỰ ÁN:/i.test(label) && !tsDuAn) tsDuAn = val;
       }
+      projectName = tsCongTrinh || tsHangMuc || tsDuAn;
     }
     for (const sName of ['Du toan XD', 'Du toan LD']) {
       if (!wb.Sheets[sName]) continue;
       const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sName], { header: 1, defval: '' });
-      if (!projectName && rows[2]) projectName = cleanText(rows[2][1]);
+      if (!projectName) {
+        for (const r of rows.slice(0, 6)) {
+          const cand = cleanText(r[1]) || cleanText(r[0]);
+          if (cand && !isGxdTypeNoise(cand) && /^(HẠNG MỤC|CÔNG TRÌNH|DỰ ÁN):/i.test(cand)) {
+            projectName = cand.replace(/^(HẠNG MỤC|CÔNG TRÌNH|DỰ ÁN):\s*/i, '').trim();
+            break;
+          }
+        }
+        if (!projectName && rows[2]) {
+          const cand = cleanText(rows[2][1]) || cleanText(rows[2][0]);
+          if (cand && !isGxdTypeNoise(cand)) projectName = cand;
+        }
+      }
       let currentSection = sName === 'Du toan LD' ? 'Lắp đặt thiết bị' : '';
       for (let i = 7; i < rows.length; i++) {
         const r = rows[i] || [];

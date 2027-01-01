@@ -66,7 +66,7 @@ const TOOL_CARDS: ToolCardSpec[] = [
   {
     id: 'danh_muc_dt',
     title: 'Tạo Danh mục Biên bản từ DT & Bản vẽ',
-    subtitle: 'Đọc file Dự toán (Eta / GXD) + Bản vẽ, lọc mục KL=0; hỗ trợ đủ 3 form Đê (19 cột), Điếm (12 cột), Cống/Đập (11 cột) kèm Nhật ký & tab Lấy mẫu.',
+    subtitle: 'Đọc file Dự toán (Eta / GXD) + Bản vẽ, lọc mục KL=0; hỗ trợ đủ 3 form Đê (19 cột), Điếm (14 cột), Cống/Đập (13 cột) kèm Nhật ký & tab Lấy mẫu.',
     badge: 'Đang hoạt động',
     ready: true,
     icon: 'spreadsheet',
@@ -1570,7 +1570,7 @@ export function BienBanDesignerView({ notify }: Props) {
           </button>
           <div>
             <h2 className="text-lg font-bold text-slate-900">Tạo Danh mục Biên bản & Nhật ký từ DT + Bản vẽ</h2>
-            <p className="text-xs text-slate-500">Chuẩn hóa đủ 6 loại: Đê đắp áp trúc (19 cột) • Điếm (12 cột) • Cống (11 cột) • Cứng hóa mặt đê (12/5 cột) • San lấp (12/6 cột) • Kè (12/6 cột)</p>
+            <p className="text-xs text-slate-500">Chuẩn hóa đủ 6 loại: Đê đắp áp trúc (19 cột) • Điếm (14 cột) • Cống (13 cột) • Cứng hóa mặt đê (12/5 cột) • San lấp (12/6 cột) • Kè (12/6 cột)</p>
           </div>
         </div>
         {listBienBan.length > 0 && (
@@ -1593,8 +1593,8 @@ export function BienBanDesignerView({ notify }: Props) {
             {(
               [
                 { id: 'de', label: '1. Đê đắp áp trúc', desc: '19 cột List • 6 cột NK & Mẫu • Chia lớp 15/30cm' },
-                { id: 'diem', label: '2. Điếm', desc: '12 cột List • 6 cột NK & Mẫu • Móng, cột, giằng, mái' },
-                { id: 'cong', label: '3. Cống', desc: '11 cột đồng bộ cả List, Nhật ký & Mẫu' },
+                { id: 'diem', label: '2. Điếm', desc: '14 cột List • 6 cột NK & Mẫu • Móng, cột, giằng, mái' },
+                { id: 'cong', label: '3. Cống', desc: '13 cột List • 11 cột Nhật ký & Mẫu' },
                 { id: 'de_kfv', label: '4. Cứng hóa mặt đê', desc: '12 cột List • 5 cột NK & Mẫu • Sikadur, vai đê, gờ chắn' },
                 { id: 'san_lap', label: '5. San lấp', desc: '12 cột List • 6 cột NK & Mẫu • Đắp theo cao trình' },
                 { id: 'ke', label: '6. Kè', desc: '12 cột List • 6 cột NK & Mẫu • Đá gieo, rồng đá, khung dầm lẻ/chẵn, tấm lát' },

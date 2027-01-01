@@ -366,19 +366,21 @@ export async function generateNhatKyWordDocx(
         .split(/\r?\n/)
         .map((l) => l.trim())
         .filter(Boolean);
+      const hasLocationInLine = (ln: string) =>
+        /\bK\d+\+\d+/i.test(ln) || /\bCN\d+/i.test(ln) || /\bC\d+/i.test(ln);
       const formattedLines = workLines.map((ln) => {
-        if (!row.viTri || row.isRain || ln.includes(row.viTri)) return ln;
+        if (!row.viTri || row.isRain || ln.includes(row.viTri) || hasLocationInLine(ln)) return ln;
         return `${ln.replace(/[.。]+$/, '')}: ${row.viTri}`;
       });
       const finalLines = formattedLines.length > 0 ? formattedLines : [row.tenCongViec];
 
       const usedVisualLines = finalLines.reduce(
-        (sum, ln) => sum + Math.max(1, Math.ceil((ln.length + 2) / 66)),
+        (sum, ln) => sum + Math.max(1, Math.ceil((ln.length + 2) / 58)),
         0
       );
       const budget = slotParas.length;
       const keepEmptyCount = Math.max(0, budget - usedVisualLines);
-      const compactSz = usedVisualLines > 18 ? '20' : usedVisualLines > budget ? '22' : null;
+      const compactSz = usedVisualLines > 18 ? '20' : usedVisualLines >= budget ? '22' : null;
 
       const applyCompactStyle = (pNode: Element) => {
         if (!compactSz) return;
@@ -572,14 +574,32 @@ export async function generatePhieuAndBbntWordDocx(
       }
     }
 
-    // Đảm bảo Phiếu YCNT (trang 1) và Biên bản Nghiệm thu (trang 2) luôn tách trang sạch sẽ
+    // Đảm bảo Phiếu YCNT (trang 1) và Biên bản Nghiệm thu (trang 2) luôn tách trang sạch sẽ, tránh 2 break liên tiếp gây trang trắng
+    const hasPageBreakInNode = (node: Element): boolean => {
+      const brs = Array.from(node.getElementsByTagNameNS(W_NS, 'br'));
+      if (brs.some((b) => b.getAttribute('w:type') === 'page' || b.getAttribute('type') === 'page')) {
+        return true;
+      }
+      return node.getElementsByTagNameNS(W_NS, 'pageBreakBefore').length > 0;
+    };
     const wrapperChildren = Array.from(wrapper.childNodes).filter((n) => n.nodeType === 1) as Element[];
     for (let wi = 1; wi < wrapperChildren.length; wi++) {
       const el = wrapperChildren[wi];
       if (el.localName === 'p' && /CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM/i.test(getParagraphText(el))) {
         const prev = wrapperChildren[wi - 1];
-        const hasBreak = prev.getElementsByTagNameNS(W_NS, 'br').length > 0;
-        if (!hasBreak) {
+        const prevHasBreak = hasPageBreakInNode(prev);
+        const elHasBreak = hasPageBreakInNode(el);
+        if (prevHasBreak && elHasBreak) {
+          if (!getParagraphText(prev).trim()) {
+            prev.parentNode?.removeChild(prev);
+          } else {
+            Array.from(prev.getElementsByTagNameNS(W_NS, 'br')).forEach((b) => {
+              if (b.getAttribute('w:type') === 'page' || b.getAttribute('type') === 'page') {
+                b.parentNode?.removeChild(b);
+              }
+            });
+          }
+        } else if (!prevHasBreak && !elHasBreak) {
           wrapper.insertBefore(createPageBreakParagraph(doc), el);
         }
         break;

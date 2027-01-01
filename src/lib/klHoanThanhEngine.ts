@@ -759,7 +759,12 @@ export async function exportKlHoanThanhWorkbook(
     });
   });
 
+  const round4 = (n: number): number => (Number.isFinite(n) ? Number(n.toFixed(4)) : 0);
+  const calcRowHeight = (text: string, colWidth: number, minH = 20): number =>
+    Math.max(minH, Math.ceil(Math.max(1, text.length) / Math.max(20, colWidth - 4)) * 16 + 4);
+
   const writeVolumeTable = (ws: ExcelJS.Worksheet, startRow: number): number => {
+    const col2Width = Number(ws.getColumn(2).width) || 42;
     let r = startRow;
     ws.mergeCells(r, 1, r + 1, 1);
     ws.mergeCells(r, 2, r + 1, 2);
@@ -788,8 +793,10 @@ export async function exportKlHoanThanhWorkbook(
 
     activeHangMucs.forEach((hm, hmIdx) => {
       const hmNo = hmIdx + 1;
+      const hmTitle = `HẠNG MỤC: ${hm.title}`;
       ws.getCell(r, 1).value = hmNo;
-      ws.getCell(r, 2).value = `HẠNG MỤC: ${hm.title}`;
+      ws.getCell(r, 2).value = hmTitle;
+      ws.getRow(r).height = calcRowHeight(hmTitle, col2Width, 22);
       for (let cc = 1; cc <= 6; cc++) {
         const cell = ws.getCell(r, cc);
         cell.font = fontBold;
@@ -803,6 +810,7 @@ export async function exportKlHoanThanhWorkbook(
         if (showSubHeader) {
           ws.getCell(r, 1).value = `${hmNo}.${subIdx + 1}`;
           ws.getCell(r, 2).value = sub.title;
+          ws.getRow(r).height = calcRowHeight(sub.title, col2Width, 20);
           for (let cc = 1; cc <= 6; cc++) {
             const cell = ws.getCell(r, cc);
             cell.font = fontBold;
@@ -815,14 +823,17 @@ export async function exportKlHoanThanhWorkbook(
         sub.items.forEach((item, itIdx) => {
           const sttStr = showSubHeader ? `${hmNo}.${subIdx + 1}.${itIdx + 1}` : `${hmNo}.${itIdx + 1}`;
           const dtRow = dienToanRowMap.get(`${hmIdx}-${subIdx}-${itIdx}`);
+          const cVol = round4(item.contractVol);
+          const aVol = round4(item.actualVol);
           ws.getCell(r, 1).value = sttStr;
           ws.getCell(r, 2).value = item.name;
           ws.getCell(r, 3).value = item.unit;
-          ws.getCell(r, 4).value = item.contractVol;
+          ws.getCell(r, 4).value = cVol;
           ws.getCell(r, 5).value = dtRow
-            ? { formula: `'Diễn toán '!I${dtRow}`, result: item.actualVol }
-            : { formula: `D${r}`, result: item.contractVol };
-          ws.getCell(r, 6).value = { formula: `MIN(D${r}:E${r})`, result: Math.min(item.contractVol, item.actualVol) };
+            ? { formula: `'Diễn toán '!I${dtRow}`, result: aVol }
+            : { formula: `D${r}`, result: cVol };
+          ws.getCell(r, 6).value = { formula: `MIN(D${r}:E${r})`, result: round4(Math.min(cVol, aVol)) };
+          ws.getRow(r).height = calcRowHeight(item.name, col2Width, 20);
           dienToanRowMap.set(`sheet1-${hmIdx}-${subIdx}-${itIdx}`, r);
 
           for (let cc = 1; cc <= 6; cc++) {
@@ -931,10 +942,13 @@ export async function exportKlHoanThanhWorkbook(
   }
 
   let r2 = 7;
+  const ws2Col2Width = Number(ws2.getColumn(2).width) || 42;
   activeHangMucs.forEach((hm, hmIdx) => {
     const hmNo = hmIdx + 1;
+    const hmTitle = `HẠNG MỤC: ${hm.title}`;
     ws2.getCell(r2, 1).value = hmNo;
-    ws2.getCell(r2, 2).value = `HẠNG MỤC: ${hm.title}`;
+    ws2.getCell(r2, 2).value = hmTitle;
+    ws2.getRow(r2).height = calcRowHeight(hmTitle, ws2Col2Width, 22);
     for (let cc = 1; cc <= 10; cc++) {
       const cell = ws2.getCell(r2, cc);
       cell.font = fontBold;
@@ -949,6 +963,7 @@ export async function exportKlHoanThanhWorkbook(
       if (showSubHeader) {
         ws2.getCell(r2, 1).value = `${hmNo}.${subIdx + 1}`;
         ws2.getCell(r2, 2).value = sub.title;
+        ws2.getRow(r2).height = calcRowHeight(sub.title, ws2Col2Width, 20);
         for (let cc = 1; cc <= 10; cc++) {
           const cell = ws2.getCell(r2, cc);
           cell.font = fontBold;
@@ -962,10 +977,12 @@ export async function exportKlHoanThanhWorkbook(
       sub.items.forEach((item, itIdx) => {
         const s1Row = dienToanRowMap.get(`sheet1-${hmIdx}-${subIdx}-${itIdx}`);
         const factor = unitFactorOf(item.unit);
+        const cVol = round4(item.contractVol);
+        const aVol = round4(item.actualVol);
         const bdRows: KlBreakdownRow[] =
           item.breakdowns && item.breakdowns.length > 0
             ? item.breakdowns
-            : [{ label: '  - Diễn giải theo hồ sơ thiết kế / đo đạc thực tế', d: Number((item.actualVol * factor).toFixed(4)) }];
+            : [{ label: '  - Diễn giải theo hồ sơ thiết kế / đo đạc thực tế', d: round4(aVol * factor) }];
         const subStart = r2 + 1;
         const subEnd = r2 + bdRows.length;
 
@@ -974,11 +991,12 @@ export async function exportKlHoanThanhWorkbook(
         ws2.getCell(r2, 3).value = s1Row ? { formula: `'KL công trình hoàn thành'!C${s1Row}`, result: item.unit } : item.unit;
         ws2.getCell(r2, 9).value = {
           formula: factor > 1 ? `ROUND(SUM(I${subStart}:I${subEnd})/${factor},4)` : `ROUND(SUM(I${subStart}:I${subEnd}),4)`,
-          result: item.actualVol,
+          result: aVol,
         };
         ws2.getCell(r2, 10).value = s1Row
-          ? { formula: `'KL công trình hoàn thành'!D${s1Row}`, result: item.contractVol }
-          : item.contractVol;
+          ? { formula: `'KL công trình hoàn thành'!D${s1Row}`, result: cVol }
+          : cVol;
+        ws2.getRow(r2).height = calcRowHeight(item.name, ws2Col2Width, 20);
 
         for (let cc = 1; cc <= 10; cc++) {
           const cell = ws2.getCell(r2, cc);
@@ -1004,7 +1022,8 @@ export async function exportKlHoanThanhWorkbook(
           if (bd.f !== undefined) ws2.getCell(r2, 7).value = bd.f;
           if (bd.sl !== undefined) ws2.getCell(r2, 8).value = bd.sl;
           const prod = (bd.d ?? 1) * (bd.r ?? 1) * (bd.c ?? 1) * (bd.f ?? 1) * (bd.sl ?? 1);
-          ws2.getCell(r2, 9).value = { formula: `PRODUCT(D${r2}:H${r2})`, result: Number(prod.toFixed(4)) };
+          ws2.getCell(r2, 9).value = { formula: `PRODUCT(D${r2}:H${r2})`, result: round4(prod) };
+          ws2.getRow(r2).height = calcRowHeight(bd.label, ws2Col2Width, 18);
           for (let cc = 1; cc <= 10; cc++) {
             const cell = ws2.getCell(r2, cc);
             cell.font = fontBase;
