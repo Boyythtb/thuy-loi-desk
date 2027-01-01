@@ -53,6 +53,7 @@ export interface DanhMucRow {
   _execText?: string;
   _sampleText?: string;
   _sampleMode?: 'start' | 'end';
+  _sampleIdx?: number;
   _isGroupHeader?: boolean;
 }
 
@@ -1743,6 +1744,28 @@ export function generateDanhMucAndNhatKy(
     });
   }
 
+  // Pre-compute ngày lấy mẫu: bê tông/vữa/cấu kiện lấy trước ngày NT ~7 ngày (R7); độ chặt K/cao trình lấy đúng ngày thi công
+  for (const row of listBienBan) {
+    if (!row._sampleText || row._startIdx === undefined || row._endIdx === undefined) continue;
+    if (/độ chặt|cao trình/i.test(row._sampleText)) {
+      row._sampleIdx = row._endIdx;
+    } else if (row._sampleMode === 'start') {
+      row._sampleIdx = row._startIdx;
+    } else {
+      const targetTime = workDays[row._endIdx].dt.getTime() - 7 * 86400000;
+      let bestIdx = 0;
+      for (let wi = 0; wi <= row._endIdx; wi++) {
+        if (workDays[wi].dt.getTime() <= targetTime) {
+          bestIdx = wi;
+        }
+      }
+      if (row._endIdx > 0 && bestIdx >= row._endIdx) {
+        bestIdx = Math.max(0, row._endIdx - 1);
+      }
+      row._sampleIdx = bestIdx;
+    }
+  }
+
   // Build Nhật ký & Lấy mẫu synced 1-1 with List bien ban
   const nhatKy: NhatKyRow[] = [];
   const layMau: LayMauRow[] = [];
@@ -1782,8 +1805,7 @@ export function generateDanhMucAndNhatKy(
           if (!dayTu && row.tu) dayTu = row.tu;
           if (!dayDen && row.den) dayDen = row.den;
         }
-        const sampleIdx = row._sampleMode === 'start' ? row._startIdx : row._endIdx;
-        if (row._sampleText && wCursor === sampleIdx) {
+        if (row._sampleText && row._sampleIdx === wCursor) {
           daySamples.push({ text: row._sampleText, row });
         }
       }
