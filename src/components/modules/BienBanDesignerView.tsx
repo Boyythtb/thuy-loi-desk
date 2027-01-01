@@ -148,7 +148,7 @@ export function BienBanDesignerView({ notify }: Props) {
   const [wordBusy, setWordBusy] = useState(false);
   const [wordMeta, setWordMeta] = useState<WordExportMeta>(() => {
     try {
-      const saved = localStorage.getItem('tl_word_export_meta_v1');
+      const saved = localStorage.getItem('tl_word_export_meta_v2');
       return saved ? { ...DEFAULT_WORD_META, ...JSON.parse(saved) } : DEFAULT_WORD_META;
     } catch {
       return DEFAULT_WORD_META;
@@ -159,7 +159,7 @@ export function BienBanDesignerView({ notify }: Props) {
     setWordMeta((prev) => {
       const next = { ...prev, [field]: value };
       try {
-        localStorage.setItem('tl_word_export_meta_v1', JSON.stringify(next));
+        localStorage.setItem('tl_word_export_meta_v2', JSON.stringify(next));
       } catch {}
       return next;
     });

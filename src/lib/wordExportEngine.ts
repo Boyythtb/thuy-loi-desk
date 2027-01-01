@@ -153,6 +153,21 @@ function setParagraphText(doc: Document, p: Element, newText: string): void {
   }
 
   const parts = newText.split('\t');
+  if (parts.length > 1) {
+    let pPr = p.getElementsByTagNameNS(W_NS, 'pPr')[0];
+    if (!pPr) {
+      pPr = doc.createElementNS(W_NS, 'w:pPr');
+      p.insertBefore(pPr, p.firstChild);
+    }
+    const oldTabs = pPr.getElementsByTagNameNS(W_NS, 'tabs')[0];
+    if (oldTabs) pPr.removeChild(oldTabs);
+    const tabs = doc.createElementNS(W_NS, 'w:tabs');
+    const tab = doc.createElementNS(W_NS, 'w:tab');
+    tab.setAttribute('w:val', 'left');
+    tab.setAttribute('w:pos', '4800');
+    tabs.appendChild(tab);
+    pPr.appendChild(tabs);
+  }
   parts.forEach((part, idx) => {
     const newR = doc.createElementNS(W_NS, 'w:r');
     if (firstRPr) newR.appendChild(firstRPr.cloneNode(true));
