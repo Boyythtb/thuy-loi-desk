@@ -114,7 +114,7 @@ export function BienBanDesignerView({ notify }: Props) {
   const [parsedDt, setParsedDt] = useState<ParsedDtSummary | null>(null);
 
   const [projectName, setProjectName] = useState('');
-  const [locationDefault, setLocationDefault] = useState('Từ CN1A đến CN44');
+  const [locationDefault, setLocationDefault] = useState('');
   const [startDate, setStartDate] = useState('2026-10-12');
   const [endDate, setEndDate] = useState('2026-12-25');
   const [rainDates, setRainDates] = useState<string[]>([]);
@@ -138,7 +138,7 @@ export function BienBanDesignerView({ notify }: Props) {
       return 30;
     }
   });
-  const [segmentsText, setSegmentsText] = useState('CN1A-CN9, CN9-CN17, CN17-CN24, CN24-CN36, CN36-CN44');
+  const [segmentsText, setSegmentsText] = useState('');
   // Thông số đúc cấu kiện, ép cọc & đắp mang cống (cho Cống / Đập)
   const [precastBatches, setPrecastBatches] = useState(4);
   const [pileDrivingDays, setPileDrivingDays] = useState(3);
@@ -275,16 +275,12 @@ export function BienBanDesignerView({ notify }: Props) {
       const worksJoined = summary.works.map((w) => w.name).join(' ');
       if (/san lấp|phên nứa|đắp cát/i.test(summary.projectName + ' ' + worksJoined) && !/đê hữu|đê tả|BTNC/i.test(summary.projectName)) {
         setProjectKind('san_lap');
-        setLocationDefault('Từ C14 đến C80');
       } else if (/kfv|sikadur|khoan lỗ.*cắm thép|gờ chắn bánh/i.test(summary.projectName + ' ' + worksJoined)) {
         setProjectKind('de_kfv');
-        setLocationDefault('Đoạn từ C242 đến C340');
       } else if (/cống|đập|trạm bơm/i.test(summary.projectName)) {
         setProjectKind('cong');
-        setLocationDefault('Tại công trình');
       } else if (/điếm|nhà|trụ sở/i.test(summary.projectName)) {
         setProjectKind('diem');
-        setLocationDefault('Tại công trình');
       } else if (/đê|mặt đường|BTNC/i.test(summary.projectName)) {
         setProjectKind('de');
       }
@@ -982,16 +978,6 @@ export function BienBanDesignerView({ notify }: Props) {
                 type="button"
                 onClick={() => {
                   setProjectKind(opt.id);
-                  if (opt.id === 'diem' || opt.id === 'cong') setLocationDefault('Tại công trình');
-                  if (opt.id === 'de') setLocationDefault('Từ CN1A đến CN44');
-                  if (opt.id === 'de_kfv') {
-                    setLocationDefault('Đoạn từ C242 đến C340');
-                    setSegmentsText('C242-C269, C269-C294, C294-C318, C318-C340');
-                  }
-                  if (opt.id === 'san_lap') {
-                    setLocationDefault('Từ C14 đến C80');
-                    setSegmentsText('C14-C48, C48-C80');
-                  }
                 }}
                 className={`rounded-xl border p-3 text-left transition cursor-pointer ${
                   projectKind === opt.id
