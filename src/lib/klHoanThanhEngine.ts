@@ -551,6 +551,28 @@ export async function exportKlHoanThanhWorkbook(
   r1++;
   mergeLeft(ws1, r1++, '2. Khối lượng thi công hoàn thành được nghiệm thu:', true);
 
+  // Tạo sẵn map vị trí dòng trên sheet 'Diễn toán ' để sheet 1 liên kết E = 'Diễn toán '!I{row} và F = MIN(D, E)
+  const unitFactorOf = (u: string): number => {
+    const s = u.toLowerCase().replace(/\s+/g, '');
+    if (s.startsWith('100')) return 100;
+    if (s.startsWith('10')) return 10;
+    return 1;
+  };
+  const dienToanRowMap = new Map<string, number>();
+  let dtSimRow = 7;
+  const activeHangMucs = hangMucs.filter((hm) => hm.enabled !== false);
+  activeHangMucs.forEach((hm, hmIdx) => {
+    dtSimRow++; // Hạng mục row
+    hm.subSections.forEach((sub, subIdx) => {
+      const showSubHeader = hm.subSections.length > 1 || (sub.title && sub.title !== 'PHẦN CHÍNH');
+      if (showSubHeader) dtSimRow++;
+      sub.items.forEach((_, itIdx) => {
+        dienToanRowMap.set(`${hmIdx}-${subIdx}-${itIdx}`, dtSimRow);
+        dtSimRow += 2; // 1 dòng đầu việc + 1 dòng diễn giải D..H
+      });
+    });
+  });
+
   const writeVolumeTable = (ws: ExcelJS.Worksheet, startRow: number): number => {
     let r = startRow;
     ws.mergeCells(r, 1, r + 1, 1);
@@ -578,7 +600,6 @@ export async function exportKlHoanThanhWorkbook(
     }
     r += 2;
 
-    const activeHangMucs = hangMucs.filter((hm) => hm.enabled !== false);
     activeHangMucs.forEach((hm, hmIdx) => {
       const hmNo = hmIdx + 1;
       ws.getCell(r, 1).value = hmNo;
@@ -607,15 +628,16 @@ export async function exportKlHoanThanhWorkbook(
 
         sub.items.forEach((item, itIdx) => {
           const sttStr = showSubHeader ? `${hmNo}.${subIdx + 1}.${itIdx + 1}` : `${hmNo}.${itIdx + 1}`;
+          const dtRow = dienToanRowMap.get(`${hmIdx}-${subIdx}-${itIdx}`);
           ws.getCell(r, 1).value = sttStr;
           ws.getCell(r, 2).value = item.name;
           ws.getCell(r, 3).value = item.unit;
           ws.getCell(r, 4).value = item.contractVol;
-          ws.getCell(r, 5).value =
-            item.actualVol === item.contractVol
-              ? { formula: `D${r}`, result: item.contractVol }
-              : item.actualVol;
-          ws.getCell(r, 6).value = { formula: `E${r}`, result: item.actualVol };
+          ws.getCell(r, 5).value = dtRow
+            ? { formula: `'Diễn toán '!I${dtRow}`, result: item.actualVol }
+            : { formula: `D${r}`, result: item.contractVol };
+          ws.getCell(r, 6).value = { formula: `MIN(D${r}:E${r})`, result: Math.min(item.contractVol, item.actualVol) };
+          dienToanRowMap.set(`sheet1-${hmIdx}-${subIdx}-${itIdx}`, r);
 
           for (let cc = 1; cc <= 6; cc++) {
             const cell = ws.getCell(r, cc);
@@ -664,28 +686,144 @@ export async function exportKlHoanThanhWorkbook(
     ...hatPairs.slice(hatPairs[0]?.[1] ? 1 : 1),
   ]);
 
-  // ==================== SHEET 2: Diễn toán  ====================
+  // ==================== SHEET 2: Diễn toán  (Bảng diễn tính 10 cột chuẩn HSTT) ====================
   const ws2 = wb.addWorksheet('Diễn toán ', {
-    pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    views: [{ state: 'frozen', xSplit: 2, ySplit: 6 }],
+    pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
   ws2.columns = [
     { width: 9 },
-    { width: 48 },
+    { width: 44 },
+    { width: 10 },
     { width: 11 },
-    { width: 14 },
-    { width: 14 },
-    { width: 14 },
+    { width: 10 },
+    { width: 11 },
+    { width: 12 },
+    { width: 10 },
+    { width: 15 },
+    { width: 15 },
   ];
-  let r2 = 1;
-  mergeCenter(ws2, r2++, 'DIỄN TÍNH KHỐI LƯỢNG', true, 13);
-  r2++;
-  mergeCenter(ws2, r2++, `Báo cáo kinh tế - kỹ thuật: ${meta.reportName}`, true, 11);
-  mergeCenter(ws2, r2++, `Gói thầu: ${meta.packageName}`, true, 11);
-  if (meta.contractorUnit) {
-    mergeCenter(ws2, r2++, `(Phần việc do ${meta.contractorUnit} thực hiện)`, false, 11, true);
+  const mergeCenter10 = (row: number, text: string, bold = false, size = 11, italic = false) => {
+    ws2.mergeCells(row, 1, row, 10);
+    const cell = ws2.getCell(row, 1);
+    cell.value = text;
+    cell.font = { name: 'Times New Roman', size, bold, italic };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  };
+  mergeCenter10(1, 'BẢNG DIỄN TÍNH KHỐI LƯỢNG HOÀN THÀNH', true, 13);
+  mergeCenter10(2, `Báo cáo kinh tế - kỹ thuật: ${meta.reportName}`, true, 11);
+  mergeCenter10(3, `Nhà thầu: ${meta.contractorUnit ? `Phần việc do ${meta.contractorUnit} thực hiện` : meta.packageName}`, false, 11, true);
+
+  ws2.mergeCells(5, 1, 6, 1);
+  ws2.mergeCells(5, 2, 6, 2);
+  ws2.mergeCells(5, 3, 6, 3);
+  ws2.mergeCells(5, 4, 5, 8);
+  ws2.mergeCells(5, 9, 6, 9);
+  ws2.mergeCells(5, 10, 6, 10);
+  ws2.getCell(5, 1).value = 'Số TT';
+  ws2.getCell(5, 2).value = 'Tên công việc';
+  ws2.getCell(5, 3).value = 'Đơn vị';
+  ws2.getCell(5, 4).value = 'Diễn tính';
+  ws2.getCell(6, 4).value = 'Dài (m)';
+  ws2.getCell(6, 5).value = 'Rộng (m)';
+  ws2.getCell(6, 6).value = 'Cao/dày (m)';
+  ws2.getCell(6, 7).value = 'F/TLR/hệ số';
+  ws2.getCell(6, 8).value = 'Số lượng';
+  ws2.getCell(5, 9).value = 'Khối lượng thực hiện';
+  ws2.getCell(5, 10).value = 'Khối lượng theo thiết kế';
+
+  const subSectionFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDDEBF7' } };
+  for (let rr = 5; rr <= 6; rr++) {
+    ws2.getRow(rr).height = 22;
+    for (let cc = 1; cc <= 10; cc++) {
+      const cell = ws2.getCell(rr, cc);
+      cell.font = fontBold;
+      cell.fill = headerFill;
+      cell.border = thinBorder;
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    }
   }
-  mergeLeft(ws2, r2++, '2. Khối lượng thi công hoàn thành được nghiệm thu:', true);
-  r2 = writeVolumeTable(ws2, r2);
+
+  let r2 = 7;
+  activeHangMucs.forEach((hm, hmIdx) => {
+    const hmNo = hmIdx + 1;
+    ws2.getCell(r2, 1).value = hmNo;
+    ws2.getCell(r2, 2).value = `HẠNG MỤC: ${hm.title}`;
+    for (let cc = 1; cc <= 10; cc++) {
+      const cell = ws2.getCell(r2, cc);
+      cell.font = fontBold;
+      cell.fill = subSectionFill;
+      cell.border = thinBorder;
+      cell.alignment = { horizontal: cc === 1 ? 'center' : 'left', vertical: 'middle', wrapText: true };
+    }
+    r2++;
+
+    hm.subSections.forEach((sub, subIdx) => {
+      const showSubHeader = hm.subSections.length > 1 || (sub.title && sub.title !== 'PHẦN CHÍNH');
+      if (showSubHeader) {
+        ws2.getCell(r2, 1).value = `${hmNo}.${subIdx + 1}`;
+        ws2.getCell(r2, 2).value = sub.title;
+        for (let cc = 1; cc <= 10; cc++) {
+          const cell = ws2.getCell(r2, cc);
+          cell.font = fontBold;
+          cell.fill = subSectionFill;
+          cell.border = thinBorder;
+          cell.alignment = { horizontal: cc === 1 ? 'center' : 'left', vertical: 'middle', wrapText: true };
+        }
+        r2++;
+      }
+
+      sub.items.forEach((item, itIdx) => {
+        const s1Row = dienToanRowMap.get(`sheet1-${hmIdx}-${subIdx}-${itIdx}`);
+        const factor = unitFactorOf(item.unit);
+        const subRow = r2 + 1;
+
+        ws2.getCell(r2, 1).value = s1Row ? { formula: `'KL công trình hoàn thành'!A${s1Row}`, result: `${hmNo}.${itIdx + 1}` } : `${hmNo}.${itIdx + 1}`;
+        ws2.getCell(r2, 2).value = s1Row ? { formula: `'KL công trình hoàn thành'!B${s1Row}`, result: item.name } : item.name;
+        ws2.getCell(r2, 3).value = s1Row ? { formula: `'KL công trình hoàn thành'!C${s1Row}`, result: item.unit } : item.unit;
+        ws2.getCell(r2, 9).value = {
+          formula: factor > 1 ? `ROUND(SUM(I${subRow}:I${subRow})/${factor},4)` : `ROUND(SUM(I${subRow}:I${subRow}),4)`,
+          result: item.actualVol,
+        };
+        ws2.getCell(r2, 10).value = s1Row
+          ? { formula: `'KL công trình hoàn thành'!D${s1Row}`, result: item.contractVol }
+          : item.contractVol;
+
+        for (let cc = 1; cc <= 10; cc++) {
+          const cell = ws2.getCell(r2, cc);
+          cell.font = fontBold;
+          cell.border = thinBorder;
+          if (cc >= 9) {
+            cell.numFmt = '#,##0.0000';
+            cell.alignment = { horizontal: 'right', vertical: 'middle' };
+          } else if (cc === 1 || cc === 3) {
+            cell.alignment = { horizontal: 'center', vertical: 'middle' };
+          } else {
+            cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+          }
+        }
+        r2++;
+
+        // Dòng diễn tính chi tiết bên dưới để kỹ sư sửa Dài/Rộng/Cao/Số lượng (tự nhảy về Sheet 1)
+        ws2.getCell(r2, 2).value = '  - Diễn giải theo hồ sơ thiết kế / đo đạc thực tế';
+        ws2.getCell(r2, 4).value = Number((item.actualVol * factor).toFixed(4));
+        ws2.getCell(r2, 9).value = { formula: `PRODUCT(D${r2}:H${r2})`, result: Number((item.actualVol * factor).toFixed(4)) };
+        for (let cc = 1; cc <= 10; cc++) {
+          const cell = ws2.getCell(r2, cc);
+          cell.font = fontBase;
+          cell.border = thinBorder;
+          if (cc >= 4) {
+            cell.numFmt = '#,##0.0000';
+            cell.alignment = { horizontal: 'right', vertical: 'middle' };
+          } else {
+            cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+          }
+        }
+        r2++;
+      });
+    });
+  });
+
   r2 += 2;
   addSignatureBlock(ws2, r2, hatPairs);
 

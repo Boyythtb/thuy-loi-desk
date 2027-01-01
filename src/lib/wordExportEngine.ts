@@ -358,7 +358,7 @@ export async function generateNhatKyWordDocx(
       }
     });
 
-    // GIỮ NGUYÊN toàn bộ số dòng trống giữa mục 2 và mục 3 của mẫu để chiều cao trang không bị co kéo!
+    // GIỮ ĐÚNG ngân sách 14 dòng hiển thị giữa mục 2 và mục 3 để MỖI NGÀY LUÔN NẰM TRỌN 1 TRANG
     if (idxSec2Start !== -1 && idxSec3Start !== -1 && idxSec3Start > idxSec2Start + 1) {
       const slotParas = paras.slice(idxSec2Start + 1, idxSec3Start);
       const sampleWorkP = slotParas[0];
@@ -372,21 +372,70 @@ export async function generateNhatKyWordDocx(
       });
       const finalLines = formattedLines.length > 0 ? formattedLines : [row.tenCongViec];
 
-      // Điền vào các slot có sẵn; slot dư thì giữ nguyên đoạn trống để bảo toàn khoảng cách trang
-      for (let s = 0; s < slotParas.length; s++) {
-        if (s < finalLines.length) {
-          setParagraphText(doc, slotParas[s], `- ${finalLines[s]}`);
-        } else {
-          setParagraphText(doc, slotParas[s], '');
+      const usedVisualLines = finalLines.reduce(
+        (sum, ln) => sum + Math.max(1, Math.ceil((ln.length + 2) / 66)),
+        0
+      );
+      const budget = slotParas.length;
+      const keepEmptyCount = Math.max(0, budget - usedVisualLines);
+      const compactSz = usedVisualLines > 18 ? '20' : usedVisualLines > budget ? '22' : null;
+
+      const applyCompactStyle = (pNode: Element) => {
+        if (!compactSz) return;
+        let pPr = pNode.getElementsByTagNameNS(W_NS, 'pPr')[0];
+        if (!pPr) {
+          pPr = doc.createElementNS(W_NS, 'w:pPr');
+          pNode.insertBefore(pPr, pNode.firstChild);
+        }
+        let spacing = pPr.getElementsByTagNameNS(W_NS, 'spacing')[0];
+        if (!spacing) {
+          spacing = doc.createElementNS(W_NS, 'w:spacing');
+          pPr.appendChild(spacing);
+        }
+        spacing.setAttribute('w:before', '0');
+        spacing.setAttribute('w:after', '0');
+        spacing.setAttribute('w:line', '240');
+        spacing.setAttribute('w:lineRule', 'auto');
+        Array.from(pNode.getElementsByTagNameNS(W_NS, 'r')).forEach((r) => {
+          let rPr = r.getElementsByTagNameNS(W_NS, 'rPr')[0];
+          if (!rPr) {
+            rPr = doc.createElementNS(W_NS, 'w:rPr');
+            r.insertBefore(rPr, r.firstChild);
+          }
+          ['sz', 'szCs'].forEach((tag) => {
+            let el = rPr.getElementsByTagNameNS(W_NS, tag)[0];
+            if (!el) {
+              el = doc.createElementNS(W_NS, `w:${tag}`);
+              rPr.appendChild(el);
+            }
+            el.setAttribute('w:val', compactSz);
+          });
+        });
+      };
+
+      const filledCount = Math.min(finalLines.length, slotParas.length);
+      for (let s = 0; s < filledCount; s++) {
+        setParagraphText(doc, slotParas[s], `- ${finalLines[s]}`);
+        applyCompactStyle(slotParas[s]);
+      }
+
+      // Giữ lại đúng số dòng trống còn dư trong ngân sách; xóa bớt dòng trống thừa nếu dòng công việc bị xuống hàng
+      const emptySlots = slotParas.slice(filledCount);
+      for (let e = 0; e < emptySlots.length; e++) {
+        if (e < keepEmptyCount) {
+          setParagraphText(doc, emptySlots[e], '');
+        } else if (emptySlots[e].parentNode) {
+          emptySlots[e].parentNode!.removeChild(emptySlots[e]);
         }
       }
 
-      // Nếu ngày nào có nhiều hơn số slot mẫu, mới chèn thêm dòng ngay sau slot cuối
+      // Nếu ngày nào có nhiều hơn số slot mẫu, chèn thêm ngay sau slot cuối với cỡ chữ thu gọn để không tràn sang trang 2
       if (finalLines.length > slotParas.length && sampleWorkP.parentNode) {
         let anchor: Node = slotParas[slotParas.length - 1];
         for (let k = slotParas.length; k < finalLines.length; k++) {
           const clonedP = sampleWorkP.cloneNode(true) as Element;
           setParagraphText(doc, clonedP, `- ${finalLines[k]}`);
+          applyCompactStyle(clonedP);
           sampleWorkP.parentNode.insertBefore(clonedP, anchor.nextSibling);
           anchor = clonedP;
         }
