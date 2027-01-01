@@ -390,11 +390,24 @@ export async function generateNhatKyWordDocx(
     if (meta.coordPerson1.trim()) replaceTextInNode(doc, wrapper, 'Bùi Thị Liễu', meta.coordPerson1.trim());
     if (meta.contractorCommander.trim()) replaceTextInNode(doc, wrapper, 'Đoàn Mạnh Tường', meta.contractorCommander.trim());
 
+    // Dùng pageBreakBefore ở đoạn đầu của ngày thứ 2 trở đi để KHÔNG sinh thêm đoạn trống cuối trang gây trang trắng xen kẽ
+    if (pageIdx > 0) {
+      const firstP = wrapper.getElementsByTagNameNS(W_NS, 'p')[0];
+      if (firstP) {
+        let pPr = firstP.getElementsByTagNameNS(W_NS, 'pPr')[0];
+        if (!pPr) {
+          pPr = doc.createElementNS(W_NS, 'w:pPr');
+          firstP.insertBefore(pPr, firstP.firstChild);
+        }
+        if (!pPr.getElementsByTagNameNS(W_NS, 'pageBreakBefore')[0]) {
+          const pbb = doc.createElementNS(W_NS, 'w:pageBreakBefore');
+          pPr.appendChild(pbb);
+        }
+      }
+    }
+
     for (const ch of Array.from(wrapper.childNodes)) {
       body.appendChild(ch);
-    }
-    if (pageIdx < nhatKyRows.length - 1) {
-      body.appendChild(createPageBreakParagraph(doc));
     }
   });
 
