@@ -226,6 +226,34 @@ function registerIpcHandlers() {
     diskCleaner.scanLargeFiles(driveLetter, minMB)
   );
 
+const TCVN3_MAP = {
+  '¸': 'á', 'µ': 'à', '¶': 'ả', '·': 'ã', '¹': 'ạ',
+  '¨': 'ă', '¾': 'ắ', '»': 'ằ', '¼': 'ẳ', '½': 'ẵ', 'Æ': 'ặ',
+  '©': 'â', 'Ê': 'ấ', 'Ç': 'ầ', 'È': 'ẩ', 'É': 'ẫ', 'Ë': 'ậ',
+  '®': 'đ', '§': 'Đ',
+  'Ð': 'é', 'Ì': 'è', 'Î': 'ẻ', 'Ï': 'ẽ', 'Ñ': 'ẹ',
+  'ª': 'ê', 'Õ': 'ế', 'Ò': 'ề', 'Ó': 'ể', 'Ô': 'ễ', 'Ö': 'ệ',
+  'Ý': 'í', '×': 'ì', 'Ø': 'ỉ', 'Ü': 'ĩ', 'Þ': 'ị',
+  'ã': 'ó', 'ß': 'ò', 'á': 'ỏ', 'â': 'õ', 'ä': 'ọ',
+  '«': 'ô', 'è': 'ố', 'å': 'ồ', 'æ': 'ổ', 'ç': 'ỗ', 'é': 'ộ',
+  '¬': 'ơ', 'í': 'ớ', 'ê': 'ờ', 'ë': 'ở', 'ì': 'ỡ', 'î': 'ợ',
+  'ó': 'ú', 'ï': 'ù', 'ñ': 'ủ', 'ò': 'ũ', 'ô': 'ụ',
+  '­': 'ư', 'ø': 'ứ', 'õ': 'ừ', 'ö': 'ử', '÷': 'ữ', 'ù': 'ự',
+  'ý': 'ý', 'ú': 'ỳ', 'û': 'ỷ', 'ü': 'ỹ', 'þ': 'ỵ',
+  '¡': 'Ă', '¢': 'Â', '£': 'Ê', '¤': 'Ô', '¥': 'Ơ', '¦': 'Ư',
+};
+
+function decodeTcvn3IfLikely(str) {
+  if (!/[§®µ¶·¸¹»¼½¾ÆÇÈÉÊËÌÎÏÐÑÒÓÔÕÖ×ØÜÝÞßáâãäåæçéêëìîïñòóôõö÷øùúûüýþ¡¢£¤¥¦¨©ª«¬­]/.test(str)) {
+    return str;
+  }
+  let out = '';
+  for (const ch of str) {
+    out += TCVN3_MAP[ch] || ch;
+  }
+  return out;
+}
+
   ipcMain.handle('cad-extract-info', async (_event, { fileName, base64Data }) => {
     const os = require('os');
     const { execFile } = require('child_process');
@@ -249,17 +277,25 @@ function registerIpcHandlers() {
           execFile(
             dwg2dxf,
             ['-y', '-o', tmpOut, tmpIn],
-            { cwd: path.dirname(dwg2dxf), timeout: 30000, windowsHide: true },
-            (err) => (err ? reject(err) : resolve())
+            { cwd: path.dirname(dwg2dxf), timeout: 60000, windowsHide: true },
+            (err) => {
+              // LibreDWG thường trả exit code khác 0 khi có warning nhẹ dù đã xuất .dxf thành công
+              if (fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 0) {
+                resolve();
+              } else {
+                reject(err || new Error('dwg2dxf không tạo được file DXF'));
+              }
+            }
           );
         });
-        if (!fs.existsSync(tmpOut)) {
+        if (!fs.existsSync(tmpOut) || fs.statSync(tmpOut).size === 0) {
           return { ok: false, error: 'Không chuyển đổi được file .DWG sang .DXF để đọc chữ.' };
         }
         dxfPath = tmpOut;
       }
 
-      const raw = fs.readFileSync(dxfPath, 'utf-8');
+      const rawUtf8 = fs.readFileSync(dxfPath, 'utf-8');
+      const raw = rawUtf8.includes('\uFFFD') ? fs.readFileSync(dxfPath, 'latin1') : rawUtf8;
       const lines = raw.split(/\r?\n/);
       const texts = [];
       let inTextEntity = false;
@@ -269,12 +305,14 @@ function registerIpcHandlers() {
         if (code === '0') {
           inTextEntity = val === 'TEXT' || val === 'MTEXT' || val === 'ATTRIB';
         } else if (inTextEntity && (code === '1' || code === '3')) {
-          const cleaned = val
-            .replace(/\\[A-Za-z][^;]*;/g, ' ')
-            .replace(/\\P/g, ' ')
-            .replace(/[{}]/g, '')
-            .replace(/\s+/g, ' ')
-            .trim();
+          const cleaned = decodeTcvn3IfLikely(
+            val
+              .replace(/\\[A-Za-z][^;]*;/g, ' ')
+              .replace(/\\P/g, ' ')
+              .replace(/[{}]/g, '')
+              .replace(/\s+/g, ' ')
+              .trim()
+          );
           if (cleaned) texts.push(cleaned);
         }
       }

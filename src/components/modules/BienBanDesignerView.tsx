@@ -332,7 +332,7 @@ export function BienBanDesignerView({ notify }: Props) {
         texts = await parsePdfDrawingText(buf);
       }
 
-      const info = extractDrawingMetadata(texts, file.name);
+      const info = extractDrawingMetadata(texts, file.name, projectKind);
       setCadInfo(info);
       if (cadInputMode === 'auto') {
         setLocationDefault(info.suggestedLocation || '');
@@ -1046,12 +1046,63 @@ export function BienBanDesignerView({ notify }: Props) {
           )}
 
           {cadInfo && !cadParsing && (
-            <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-xs text-sky-950 flex flex-wrap items-center gap-3">
-              <span className="font-bold">Bản vẽ ({cadInfo.textCount} text):</span>
-              <span>• {cadInfo.stations.length} cọc CN</span>
-              <span>• {cadInfo.kmMarkers.length} mốc Km</span>
-              {cadInfo.estimatedEarthHeightM !== null && (
-                <span>• Ước tính H đắp ~ {cadInfo.estimatedEarthHeightM} m</span>
+            <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-xs text-sky-950 space-y-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-bold">Bản vẽ ({cadInfo.textCount} text):</span>
+                <span>• {cadInfo.cnStations.length} cọc CN</span>
+                <span>• {cadInfo.cStations.length} cọc C</span>
+                <span>• {cadInfo.kmMarkers.length} mốc Km</span>
+                {cadInfo.estimatedEarthHeightM !== null && (
+                  <span>• Ước tính H đắp ~ {cadInfo.estimatedEarthHeightM} m</span>
+                )}
+              </div>
+              {(cadInfo.kmMarkers.length > 0 || cadInfo.cStations.length >= 2 || cadInfo.cnStations.length >= 2) && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-[11px] font-semibold text-sky-800">Chọn nhanh hệ lý trình từ CAD:</span>
+                  {cadInfo.kmMarkers.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const loc = cadInfo.kmMarkers.length >= 2
+                          ? `Đoạn ${cadInfo.kmMarkers[0]} - ${cadInfo.kmMarkers[cadInfo.kmMarkers.length - 1]}`
+                          : `Tại ${cadInfo.kmMarkers[0]}`;
+                        setLocationDefault(loc);
+                        notify(`Đã áp dụng mốc Km: ${loc}`, 'success');
+                      }}
+                      className="rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-sky-900 border border-sky-300 hover:bg-sky-100 cursor-pointer"
+                    >
+                      Dùng mốc Km ({cadInfo.kmMarkers[0]}{cadInfo.kmMarkers.length > 1 ? `..${cadInfo.kmMarkers[cadInfo.kmMarkers.length - 1]}` : ''})
+                    </button>
+                  )}
+                  {cadInfo.cStations.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const loc = `Đoạn từ ${cadInfo.cStations[0]} đến ${cadInfo.cStations[cadInfo.cStations.length - 1]}`;
+                        setLocationDefault(loc);
+                        setSegmentsText(`${cadInfo.cStations[0]}-${cadInfo.cStations[cadInfo.cStations.length - 1]}`);
+                        notify(`Đã áp dụng cọc C: ${loc}`, 'success');
+                      }}
+                      className="rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-sky-900 border border-sky-300 hover:bg-sky-100 cursor-pointer"
+                    >
+                      Dùng cọc C ({cadInfo.cStations[0]} → {cadInfo.cStations[cadInfo.cStations.length - 1]})
+                    </button>
+                  )}
+                  {cadInfo.cnStations.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const loc = `Từ ${cadInfo.cnStations[0]} đến ${cadInfo.cnStations[cadInfo.cnStations.length - 1]}`;
+                        setLocationDefault(loc);
+                        setSegmentsText(`${cadInfo.cnStations[0]}-${cadInfo.cnStations[cadInfo.cnStations.length - 1]}`);
+                        notify(`Đã áp dụng cọc CN: ${loc}`, 'success');
+                      }}
+                      className="rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-sky-900 border border-sky-300 hover:bg-sky-100 cursor-pointer"
+                    >
+                      Dùng cọc CN ({cadInfo.cnStations[0]} → {cadInfo.cnStations[cadInfo.cnStations.length - 1]})
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}

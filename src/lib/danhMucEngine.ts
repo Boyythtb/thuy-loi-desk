@@ -1450,12 +1450,20 @@ export function generateDanhMucAndNhatKy(
       execText: 'Kiểm tra địa hình, hiện trạng lòng sông và phát quang mái kè.',
     });
     templates.push({
-      ten: 'Nghiệm thu lán trại, làm móng CPĐD & láng nền bãi đúc cấu kiện bê tông',
+      ten: 'Nghiệm thu lán trại phục vụ thi công',
+      viTri: 'Tại công trình',
+      rStart: 0.05,
+      rEnd: 0.07,
+      noiDung: 'Lán trại xây dựng chắc chắn, gọn gàng, phục vụ tốt quá trình thi công.',
+      execText: 'Làm lán trại phục vụ thi công.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu làm móng CPĐD & láng nền bãi đúc cấu kiện bê tông',
       viTri: 'Tại bãi đúc',
       rStart: 0.06,
       rEnd: 0.09,
-      noiDung: 'Lán trại và bãi đúc cấu kiện bê tông bằng phẳng, sạch sẽ, phục vụ tốt thi công.',
-      execText: 'Làm lán trại, san đắp và láng nền bãi đúc cấu kiện bê tông.',
+      noiDung: 'Bãi đúc cấu kiện bê tông bằng phẳng, sạch sẽ, phục vụ tốt thi công.',
+      execText: 'San đắp móng CPĐD và láng nền bãi đúc cấu kiện bê tông.',
     });
     templates.push({
       ten: 'Nghiệm thu đá hộc, phên rồng lưới thép mạ kẽm / rọ đá trước khi đưa vào sử dụng',
@@ -1535,7 +1543,7 @@ export function generateDanhMucAndNhatKy(
     if (hasWork(dt.works, /khóa|tường khóa/i)) {
       templates.push({
         ten: 'Nghiệm thu đào móng, bê tông lót, ván khuôn & bê tông tường khóa cuối kè',
-        viTri: 'Đầu & cuối kè',
+        viTri: 'Tại công trình',
         rStart: 0.47,
         rEnd: 0.55,
         sampleText: 'Lấy mẫu bê tông tường khóa cuối kè',
@@ -2131,6 +2139,8 @@ export async function exportDanhMucWorkbook(
 
 export interface DrawingExtractedInfo {
   stations: string[];
+  cnStations: string[];
+  cStations: string[];
   kmMarkers: string[];
   suggestedLocation: string;
   suggestedSegments: string;
@@ -2138,46 +2148,110 @@ export interface DrawingExtractedInfo {
   textCount: number;
 }
 
-export function extractDrawingMetadata(texts: string[], fileName = ''): DrawingExtractedInfo {
+function buildSegmentsFromList(list: string[]): string {
+  if (list.length < 4) return list.length >= 2 ? `${list[0]}-${list[list.length - 1]}` : '';
+  const bucketCount = Math.min(5, Math.max(3, Math.floor(list.length / 8)));
+  const segs: string[] = [];
+  for (let i = 0; i < bucketCount; i++) {
+    const sIdx = Math.floor((i * (list.length - 1)) / bucketCount);
+    const eIdx = Math.floor(((i + 1) * (list.length - 1)) / bucketCount);
+    if (eIdx > sIdx) segs.push(`${list[sIdx]}-${list[eIdx]}`);
+  }
+  return segs.join(', ');
+}
+
+export function extractDrawingMetadata(
+  texts: string[],
+  fileName = '',
+  projectKind?: ProjectKind
+): DrawingExtractedInfo {
   const joined = `${fileName} ${texts.join(' ')}`;
 
-  // 1. Tìm cọc CN (CN1A, CN2, ..., CN44) hoặc cọc C (C14, C82, ..., C340)
+  // 1a. Tách riêng cọc CN (CN0, CN1A, ..., CN44)
   const cnMatches = joined.match(/\bCN\d+[A-Z]?\b/gi) || [];
-  const cMatches = cnMatches.length > 0 ? [] : (joined.match(/\bC\d{1,4}[A-Z]?\b/gi) || []);
   const cnMap = new Map<string, number>();
-  for (const raw of [...cnMatches, ...cMatches]) {
+  for (const raw of cnMatches) {
     const up = raw.toUpperCase();
-    const numMatch = up.match(/^CN?(\d+)/);
+    const numMatch = up.match(/^CN(\d+)/);
     const num = numMatch ? Number(numMatch[1]) : 9999;
     if (!cnMap.has(up)) cnMap.set(up, num);
   }
-  const stations = Array.from(cnMap.entries())
+  const cnStations = Array.from(cnMap.entries())
     .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
     .map(([name]) => name);
+
+  // 1b. Tách riêng cọc C (C14, C82, ..., C340) — tránh nhầm mác bê tông C15/C20/C25 nếu chỉ có 1-2 ký hiệu lẻ
+  const cMatches = joined.match(/\bC\d{1,4}[A-Z]?\b/gi) || [];
+  const cMap = new Map<string, number>();
+  for (const raw of cMatches) {
+    const up = raw.toUpperCase();
+    const numMatch = up.match(/^C(\d+)/);
+    const num = numMatch ? Number(numMatch[1]) : 9999;
+    if (!cMap.has(up)) cMap.set(up, num);
+  }
+  const cStationsRaw = Array.from(cMap.entries())
+    .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+    .map(([name]) => name);
+  const cStations = cStationsRaw.length >= 3 ? cStationsRaw : [];
 
   // 2. Tìm lý trình Km (K2+300, K26+650, K27+700...)
   const kmMatches = joined.match(/\bK{1,2}\d+\+\d+(?:\.\d+)?\b/gi) || [];
   const kmMarkers = Array.from(new Set(kmMatches.map((k) => k.toUpperCase().replace(/^KK/, 'K'))));
 
-  // 3. Gợi ý vị trí & phân đoạn
+  // 3. Chọn đúng hệ lý trình theo loại công trình (không ép CN cho mọi loại)
+  let stations: string[] = [];
   let suggestedLocation = '';
   let suggestedSegments = '';
-  if (stations.length >= 2) {
-    suggestedLocation = `Từ ${stations[0]} đến ${stations[stations.length - 1]}`;
-    if (stations.length >= 6) {
-      const bucketCount = Math.min(5, Math.max(3, Math.floor(stations.length / 8)));
-      const segs: string[] = [];
-      for (let i = 0; i < bucketCount; i++) {
-        const sIdx = Math.floor((i * (stations.length - 1)) / bucketCount);
-        const eIdx = Math.floor(((i + 1) * (stations.length - 1)) / bucketCount);
-        if (eIdx > sIdx) segs.push(`${stations[sIdx]}-${stations[eIdx]}`);
-      }
-      suggestedSegments = segs.join(', ');
+
+  if (projectKind === 'diem') {
+    // Điếm: chỉ dùng mốc Km (tuyệt đối không lấy cọc CN/C)
+    if (kmMarkers.length >= 1) suggestedLocation = `Tại lý trình ${kmMarkers[0]}`;
+  } else if (projectKind === 'cong') {
+    // Cống: không dùng cột Vị trí riêng, chỉ tham khảo mốc Km nếu có
+    if (kmMarkers.length >= 1) suggestedLocation = `Tại ${kmMarkers[0]}`;
+  } else if (projectKind === 'de_kfv') {
+    // Cứng hóa mặt đê: ưu tiên cọc C, sau đó mới đến Km hoặc CN
+    if (cStations.length >= 2) {
+      stations = cStations;
+      suggestedLocation = `Đoạn từ ${cStations[0]} đến ${cStations[cStations.length - 1]}`;
+      suggestedSegments = buildSegmentsFromList(cStations);
+    } else if (kmMarkers.length >= 2) {
+      suggestedLocation = `Đoạn ${kmMarkers[0]} - ${kmMarkers[kmMarkers.length - 1]}`;
+    } else if (cnStations.length >= 2) {
+      stations = cnStations;
+      suggestedLocation = `Từ ${cnStations[0]} đến ${cnStations[cnStations.length - 1]}`;
+      suggestedSegments = buildSegmentsFromList(cnStations);
     }
-  } else if (kmMarkers.length >= 2) {
-    suggestedLocation = `Đoạn ${kmMarkers[0]} - ${kmMarkers[kmMarkers.length - 1]}`;
-  } else if (kmMarkers.length === 1) {
-    suggestedLocation = `Tại lý trình ${kmMarkers[0]}`;
+  } else if (projectKind === 'san_lap' || projectKind === 'ke') {
+    // San lấp & Kè: chọn hệ nào có nhiều cọc thực tế hơn (C hoặc CN), fallback Km
+    if (cStations.length >= cnStations.length && cStations.length >= 2) {
+      stations = cStations;
+      suggestedLocation = `Từ ${cStations[0]} đến ${cStations[cStations.length - 1]}`;
+      suggestedSegments = buildSegmentsFromList(cStations);
+    } else if (cnStations.length >= 2) {
+      stations = cnStations;
+      suggestedLocation = `Từ ${cnStations[0]} đến ${cnStations[cnStations.length - 1]}`;
+      suggestedSegments = buildSegmentsFromList(cnStations);
+    } else if (kmMarkers.length >= 2) {
+      suggestedLocation = `Đoạn ${kmMarkers[0]} - ${kmMarkers[kmMarkers.length - 1]}`;
+    } else if (kmMarkers.length === 1) {
+      suggestedLocation = `Tại ${kmMarkers[0]}`;
+    }
+  } else {
+    // Đê đắp áp trúc (hoặc chưa chọn): ưu tiên CN, rồi C, rồi Km
+    if (cnStations.length >= 2) {
+      stations = cnStations;
+      suggestedLocation = `Từ ${cnStations[0]} đến ${cnStations[cnStations.length - 1]}`;
+      suggestedSegments = buildSegmentsFromList(cnStations);
+    } else if (cStations.length >= 2) {
+      stations = cStations;
+      suggestedLocation = `Đoạn từ ${cStations[0]} đến ${cStations[cStations.length - 1]}`;
+      suggestedSegments = buildSegmentsFromList(cStations);
+    } else if (kmMarkers.length >= 2) {
+      suggestedLocation = `Đoạn ${kmMarkers[0]} - ${kmMarkers[kmMarkers.length - 1]}`;
+    } else if (kmMarkers.length === 1) {
+      suggestedLocation = `Tại lý trình ${kmMarkers[0]}`;
+    }
   }
 
   // 4. Ước tính chiều cao đắp từ cao độ (+3.40 .. +6.20)
@@ -2196,6 +2270,8 @@ export function extractDrawingMetadata(texts: string[], fileName = ''): DrawingE
 
   return {
     stations,
+    cnStations,
+    cStations,
     kmMarkers,
     suggestedLocation,
     suggestedSegments,
