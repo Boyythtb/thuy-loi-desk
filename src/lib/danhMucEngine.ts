@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
 
-export type ProjectKind = 'de' | 'diem' | 'cong';
+export type ProjectKind = 'de' | 'diem' | 'cong' | 'de_kfv' | 'san_lap';
 
 export interface ParsedWorkItem {
   code: string;
@@ -63,6 +63,12 @@ export interface NhatKyRow {
   ngayNT: number;
   thangNT: number;
   namNT: number;
+  ngayYC?: number | '';
+  thangYC?: number | '';
+  namYC?: number | '';
+  tu?: string;
+  den?: string;
+  noiDung?: string;
   isRain: boolean;
 }
 
@@ -693,6 +699,245 @@ export function generateDanhMucAndNhatKy(
       noiDung: 'Công trình hoàn thành đúng hồ sơ thiết kế, đủ điều kiện nghiệm thu bàn giao đưa vào sử dụng.',
       execText: 'Thu dọn vệ sinh, hoàn trả mặt bằng và nghiệm thu bàn giao công trình.',
     });
+  } else if (cfg.projectKind === 'de_kfv') {
+    // FORM ĐÊ KFV / NÂNG CẤP ĐÊ & GIA CỐ MÁI (12 CỘT LIST, 5 CỘT NHẬT KÝ & MẪU - CHUẨN MẪU 10 ĐÊ KFV)
+    const segsKfv = cfg.segmentsText
+      .split(/[,;\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const effectiveSegs = segsKfv.length > 0 ? segsKfv : [locMain];
+
+    templates.push({
+      ten: 'Giao vị trí công trình',
+      viTri: 'Tại công trình',
+      rStart: 0,
+      rEnd: 0,
+      noiDung: 'Bàn giao mặt bằng, tim tuyến, cọc mốc công trình phù hợp yêu cầu của đồ án thiết kế thi công.',
+      execText: 'Giao vị trí công trình. Vận chuyển máy móc, vật liệu tập kết về công trình.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu máy, thiết bị phục vụ thi công',
+      viTri: 'Tại công trình',
+      rStart: 0.02,
+      rEnd: 0.03,
+      sampleText: 'Lấy mẫu thép D6; D8; D10; D12',
+      noiDung: `Máy, thiết bị đưa đến công trình phù hợp yêu cầu thiết kế (${machinesSummary}).`,
+      execText: 'Tập kết máy móc, thiết bị phục vụ thi công.',
+    });
+    templates.push({
+      ten: 'Kiểm tra hiện trạng trước khi thi công',
+      viTri: locMain,
+      rStart: 0.03,
+      rEnd: 0.04,
+      noiDung: 'Hiện trạng phù hợp đồ án thiết kế thi công đã được phê duyệt.',
+      execText: 'Kiểm tra hiện trạng trước khi thi công.',
+    });
+    if (hasWork(dt.works, /sikadur|keo/i) || hasMat(dt.materials, /sikadur|keo/i)) {
+      templates.push({
+        ten: 'Nghiệm thu keo Sikadur trước khi đưa vào sử dụng',
+        viTri: 'Tại công trình',
+        rStart: 0.03,
+        rEnd: 0.05,
+        noiDung: 'Keo Sikadur đưa vào sử dụng đúng chủng loại, đảm bảo yêu cầu đồ án thiết kế thi công.',
+        execText: 'Tập kết và kiểm tra keo Sikadur trước khi đưa vào sử dụng.',
+      });
+    }
+    templates.push({
+      ten: 'Nghiệm thu lắp đặt biển báo công trình, dự án & lán trại phục vụ thi công',
+      viTri: 'Tại công trình',
+      rStart: 0.04,
+      rEnd: 0.06,
+      noiDung: 'Biển báo và lán trại được xây dựng chắc chắn, gọn gàng, phục vụ tốt quá trình thi công.',
+      execText: 'Lắp đặt biển báo công trình và làm lán trại phục vụ thi công.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu thép D6; D8; D10; D12 và vật liệu xây dựng (xi măng, cát vàng, đá 1x2, vải địa, giấy dầu) trước khi đưa vào sử dụng',
+      viTri: 'Tại công trình',
+      rStart: 0.06,
+      rEnd: 0.1,
+      sampleText: 'Lấy mẫu thép D6; D10; D12 & vật liệu xây dựng đầu vào',
+      sampleMode: 'start',
+      noiDung: 'Vật liệu đưa về công trình có đầy đủ chứng chỉ chất lượng, đạt yêu cầu thiết kế.',
+      execText: 'Vận chuyển, tập kết thép và vật liệu xây dựng về công trình.',
+    });
+
+    effectiveSegs.forEach((seg, idx) => {
+      const span = 0.72 / effectiveSegs.length;
+      const base = 0.1 + idx * span;
+      templates.push({
+        ten: `Nghiệm thu phá dỡ gờ chắn bánh, bóc bê tông cũ, đào đất vai đê vận chuyển bãi đổ (${seg})`,
+        viTri: seg,
+        rStart: base,
+        rEnd: base + span * 0.25,
+        noiDung: 'Thi công phá dỡ, đào đất đúng cao độ, kích thước hình học theo thiết kế.',
+        execText: `Phá dỡ gờ chắn bánh, bóc bê tông cũ và đào đất vai đê (${seg}).`,
+      });
+      if (hasWork(dt.works, /khoan|sikadur|cắm thép/i)) {
+        templates.push({
+          ten: `Nghiệm thu khoan lỗ + cắm thép + keo Sikadur 731 (${seg})`,
+          viTri: seg,
+          rStart: base + span * 0.2,
+          rEnd: base + span * 0.42,
+          noiDung: 'Khoan lỗ đúng chiều sâu, vệ sinh sạch, bơm keo Sikadur và cắm thép đảm bảo lực nhổ thiết kế.',
+          execText: `Khoan lỗ + cắm thép + bơm keo Sikadur 731 (${seg}).`,
+        });
+      }
+      templates.push({
+        ten: `Nghiệm thu lắp dựng ván khuôn móng + thép chờ vai đê, dầm đê & gờ chắn bánh (${seg})`,
+        viTri: seg,
+        rStart: base + span * 0.4,
+        rEnd: base + span * 0.68,
+        noiDung: 'Ván khuôn kín khít, cốt thép đặt đúng vị trí, khoảng cách theo thiết kế.',
+        execText: `Lắp dựng ván khuôn + cốt thép móng dầm, vai đê, gờ chắn bánh (${seg}).`,
+      });
+      templates.push({
+        ten: `Nghiệm thu bê tông móng dầm, vai lề đường đê & gờ chắn bánh (${seg})`,
+        viTri: seg,
+        rStart: base + span * 0.68,
+        rEnd: base + span * 0.92,
+        sampleText: `Lấy mẫu bê tông dầm đê, vai đê & gờ chắn bánh (${seg})`,
+        noiDung: 'Bê tông đổ, đầm, bảo dưỡng đúng quy trình, đạt mác thiết kế.',
+        execText: `Đổ bê tông móng dầm, vai lề đường đê & gờ chắn bánh (${seg}).`,
+      });
+    });
+
+    if (hasWork(dt.works, /đá dăm|cấp phối/i)) {
+      templates.push({
+        ten: 'Nghiệm thu vật liệu đá dăm cấp phối lớp dưới, lớp trên & đá dăm nước trước khi đưa vào sử dụng',
+        viTri: locMain,
+        rStart: 0.78,
+        rEnd: 0.82,
+        sampleText: 'Lấy mẫu vật liệu CPĐD & đá dăm nước đầu vào',
+        sampleMode: 'start',
+        noiDung: 'Đá dăm cấp phối và đá dăm nước đảm bảo thành phần hạt theo thiết kế.',
+        execText: 'Tập kết đá dăm cấp phối và đá dăm nước mặt đường.',
+      });
+      templates.push({
+        ten: 'Nghiệm thu lớp cấp phối đá dăm bù vênh & lớp CPĐD mặt đê, các dốc',
+        viTri: locMain,
+        rStart: 0.82,
+        rEnd: 0.93,
+        hasSample: true,
+        sampleText: 'Lấy mẫu kiểm tra độ chặt CPĐD mặt đê & các dốc',
+        noiDung: 'Thi công rải, lu lèn đạt độ chặt và cao độ thiết kế.',
+        execText: 'Rải, lu lèn cấp phối đá dăm mặt đê và các dốc.',
+      });
+    }
+    if (hasWork(dt.works, /vải địa|đá hộc|mái đê|tấm lát/i)) {
+      templates.push({
+        ten: 'Nghiệm thu trải vải địa kỹ thuật & gia cố mái đê phía sông',
+        viTri: locMain,
+        rStart: 0.86,
+        rEnd: 0.95,
+        noiDung: 'Vải địa kỹ thuật và lớp gia cố mái đê thi công đúng thiết kế.',
+        execText: 'Trải vải địa kỹ thuật và gia cố mái đê phía sông.',
+      });
+    }
+    templates.push({
+      ten: 'Nghiệm thu thu dọn vệ sinh, hoàn trả mặt bằng & bàn giao công trình',
+      viTri: locMain,
+      rStart: 0.96,
+      rEnd: 1,
+      noiDung: 'Mặt bằng sạch sẽ, công trình đạt yêu cầu kỹ thuật, đủ điều kiện bàn giao.',
+      execText: 'Thu dọn vệ sinh, hoàn trả mặt bằng và bàn giao công trình.',
+    });
+  } else if (cfg.projectKind === 'san_lap') {
+    // FORM SAN LẤP AO ĐẦM / CỌC TRE + PHÊN NỨA THEO CAO TRÌNH (12 CỘT LIST, 6 CỘT NHẬT KÝ SAN CÁT & MẪU - CHUẨN MẪU 10)
+    const segsSan = cfg.segmentsText
+      .split(/[,;\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const effectiveSegs = segsSan.length > 0 ? segsSan : [locMain];
+
+    templates.push({
+      ten: 'Giao vị trí công trình',
+      viTri: 'Tại công trình',
+      rStart: 0,
+      rEnd: 0,
+      noiDung: 'Bàn giao mặt bằng, tim tuyến, cọc mốc công trình phù hợp yêu cầu thiết kế.',
+      execText: 'Giao vị trí công trình.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu máy, thiết bị phục vụ thi công',
+      viTri: 'Tại công trình',
+      rStart: 0.02,
+      rEnd: 0.04,
+      noiDung: `Máy, thiết bị đưa đến công trình phù hợp yêu cầu thiết kế (${machinesSummary}).`,
+      execText: 'Tập kết máy móc, thiết bị phục vụ thi công.',
+    });
+    templates.push({
+      ten: 'Kiểm tra hiện trạng trước khi thi công',
+      viTri: locMain,
+      rStart: 0.04,
+      rEnd: 0.06,
+      noiDung: 'Hiện trạng công trình phù hợp đồ án thiết kế thi công đã được phê duyệt.',
+      execText: 'Kiểm tra hiện trạng trước khi thi công.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu lán trại phục vụ thi công',
+      viTri: 'Tại công trình',
+      rStart: 0.06,
+      rEnd: 0.08,
+      noiDung: 'Lán trại xây dựng chắc chắn, gọn gàng, phục vụ tốt quá trình thi công.',
+      execText: 'Làm lán trại phục vụ thi công.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu cọc tre, phên nứa, vải địa kỹ thuật & vật liệu xây dựng trước khi đưa vào sử dụng',
+      viTri: 'Tại công trình',
+      rStart: 0.08,
+      rEnd: 0.12,
+      noiDung: 'Cọc tre, phên nứa, vải địa đảm bảo quy cách, chất lượng theo thiết kế.',
+      execText: 'Vận chuyển cọc tre, phên nứa, vải địa về công trình.',
+    });
+    templates.push({
+      ten: 'Nghiệm thu đất đắp, cát san lấp trước khi đưa vào sử dụng',
+      viTri: 'Tại công trình',
+      rStart: 0.12,
+      rEnd: 0.16,
+      sampleText: 'Lấy mẫu đất đắp, cát đầu vào tại công trình',
+      sampleMode: 'start',
+      noiDung: 'Đất đắp và cát san lấp tập kết đảm bảo chỉ tiêu cơ lý, dung trọng và độ chặt thiết kế.',
+      execText: 'Vận chuyển đất, cát san lấp về công trình.',
+    });
+
+    const elevations = ['+0,85', '+1,05', '+1,30', '+1,60'];
+    effectiveSegs.forEach((seg, segIdx) => {
+      const segSpan = 0.78 / effectiveSegs.length;
+      const segBase = 0.17 + segIdx * segSpan;
+      if (hasWork(dt.works, /cọc tre|phên nứa/i) || hasMat(dt.materials, /cọc tre|phên nứa/i)) {
+        templates.push({
+          ten: `Nghiệm thu đóng cọc tre, lắp dựng phên nứa (${seg})`,
+          viTri: seg,
+          rStart: segBase,
+          rEnd: segBase + segSpan * 0.24,
+          noiDung: 'Cọc tre đóng đúng mật độ, chiều dài; phên nứa lắp buộc chắc chắn đúng thiết kế.',
+          execText: `Đóng cọc tre, lắp đặt phên nứa (${seg}).`,
+        });
+      }
+      elevations.forEach((elev, eIdx) => {
+        const eSpan = (segSpan * 0.72) / elevations.length;
+        const eStart = segBase + segSpan * 0.25 + eIdx * eSpan;
+        templates.push({
+          ten: `Nghiệm thu đắp đất, cát san lấp đến cao trình ${elev} (${seg})`,
+          viTri: seg,
+          rStart: eStart,
+          rEnd: eStart + eSpan * 0.92,
+          hasSample: true,
+          sampleText: `Lấy mẫu đất, cát đến cao trình ${elev} (${seg})`,
+          noiDung: `San lấp và lu lèn đất, cát đạt cao trình ${elev}, đảm bảo độ chặt K >= 0,85 / dung trọng thiết kế.`,
+          execText: `Vận chuyển, san đầm lèn đất, cát đến cao trình ${elev} (${seg}).`,
+        });
+      });
+    });
+
+    templates.push({
+      ten: 'Nghiệm thu thu dọn vệ sinh, hoàn trả mặt bằng công trình',
+      viTri: locMain,
+      rStart: 0.96,
+      rEnd: 1,
+      noiDung: 'Mặt bằng hoàn thiện sạch sẽ, đạt cao độ thiết kế, đủ điều kiện bàn giao.',
+      execText: 'Thu dọn vệ sinh, hoàn trả mặt bằng công trình.',
+    });
   } else {
     // FORM ĐÊ / ĐƯỜNG (19 CỘT CHUẨN MẪU 2, 3, 6)
     templates.push({
@@ -1076,12 +1321,21 @@ export function generateDanhMucAndNhatKy(
         ngayNT: d.dt.getDate(),
         thangNT: d.dt.getMonth() + 1,
         namNT: d.dt.getFullYear(),
+        ngayYC: '',
+        thangYC: '',
+        namYC: '',
+        tu: '',
+        den: '',
+        noiDung: 'Trời mưa, tạm nghỉ thi công tại hiện trường.',
         isRain: true,
       });
     } else {
       const lines: string[] = [];
       const locs: string[] = [];
       const daySamples: { text: string; row: DanhMucRow }[] = [];
+      let dayNoiDung = '';
+      let dayTu = '';
+      let dayDen = '';
       for (const row of listBienBan) {
         if (row._startIdx === undefined || row._endIdx === undefined) continue;
         if (wCursor >= row._startIdx && wCursor <= row._endIdx) {
@@ -1089,6 +1343,9 @@ export function generateDanhMucAndNhatKy(
             lines.push(row._execText);
           }
           if (row.viTri && !locs.includes(row.viTri)) locs.push(row.viTri);
+          if (!dayNoiDung && row.noiDung) dayNoiDung = row.noiDung;
+          if (!dayTu && row.tu) dayTu = row.tu;
+          if (!dayDen && row.den) dayDen = row.den;
         }
         const sampleIdx = row._sampleMode === 'start' ? row._startIdx : row._endIdx;
         if (row._sampleText && wCursor === sampleIdx) {
@@ -1117,8 +1374,12 @@ export function generateDanhMucAndNhatKy(
         if (row.stt !== '' && row._endIdx === wCursor && /^nghiệm thu/i.test(row.tenCongViec)) {
           if (!lines.includes(row.tenCongViec)) lines.push(row.tenCongViec);
           if (row.viTri && !locs.includes(row.viTri)) locs.push(row.viTri);
+          if (row.noiDung) dayNoiDung = row.noiDung;
+          if (row.tu) dayTu = row.tu;
+          if (row.den) dayDen = row.den;
         }
       }
+      const dtYcNk = workDays[Math.max(0, wCursor - 1)].dt;
       nhatKy.push({
         stt: idx + 1,
         tenCongViec: lines.join('\n') || 'Thi công hoàn thiện các hạng mục theo tiến độ.',
@@ -1126,6 +1387,12 @@ export function generateDanhMucAndNhatKy(
         ngayNT: d.dt.getDate(),
         thangNT: d.dt.getMonth() + 1,
         namNT: d.dt.getFullYear(),
+        ngayYC: dtYcNk.getDate(),
+        thangYC: dtYcNk.getMonth() + 1,
+        namYC: dtYcNk.getFullYear(),
+        tu: dayTu || '07h30',
+        den: dayDen || '17h00',
+        noiDung: dayNoiDung || 'Thi công đảm bảo yêu cầu kỹ thuật của thiết kế thi công đã được phê duyệt.',
         isRain: false,
       });
       wCursor++;
@@ -1179,7 +1446,7 @@ export async function exportDanhMucWorkbook(
         r.ngayYC, r.thangYC, r.namYC, r.tu, r.den, r.noiDung,
       ]);
     });
-  } else if (projectKind === 'diem') {
+  } else if (projectKind === 'diem' || projectKind === 'de_kfv' || projectKind === 'san_lap') {
     const headers = ['STT', 'Tên công việc', 'Vị trí ( Lý trình )', 'Ngày NT', 'Tháng NT', 'Năm\nNT', 'Ngày YC', 'Tháng YC', 'Năm YC', 'Từ', 'Đến', 'Nội dung công việc'];
     const widths = [6, 48, 28, 9, 9, 8, 9, 9, 8, 8, 8, 52];
     ws1.columns = headers.map((h, i) => ({ header: h, width: widths[i] }));
@@ -1242,22 +1509,45 @@ export async function exportDanhMucWorkbook(
     }
   });
 
-  // Sheet 2: Nhật ký
+  // Sheet 2: Nhật ký (Cống/Đập 11 cột | Đê KFV 5 cột | Điếm/Đê/San lấp 6 cột)
   const ws2 = wb.addWorksheet('Nhật ký', {
     views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }],
     pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
-  ws2.columns = [
-    { header: 'STT', width: 6 },
-    { header: 'Tên công việc', width: 58 },
-    { header: 'Vị trí ( Lý trình )', width: 30 },
-    { header: 'Ngày NT', width: 9 },
-    { header: 'Tháng NT', width: 9 },
-    { header: 'Năm\nNT', width: 8 },
-  ];
-  nhatKy.forEach((r) => {
-    ws2.addRow([r.stt, r.tenCongViec, r.viTri, r.ngayNT, r.thangNT, r.namNT]);
-  });
+  if (projectKind === 'cong') {
+    const nkHeaders = ['STT', 'Tên công việc', 'Ngày NT', 'Tháng NT', 'Năm\nNT', 'Ngày YC', 'Tháng YC', 'Năm YC', 'Từ', 'Đến', 'Nội dung công việc'];
+    const nkWidths = [6, 54, 9, 9, 8, 9, 9, 8, 8, 8, 52];
+    ws2.columns = nkHeaders.map((h, i) => ({ header: h, width: nkWidths[i] }));
+    nhatKy.forEach((r) => {
+      ws2.addRow([
+        r.stt, r.tenCongViec, r.ngayNT, r.thangNT, r.namNT,
+        r.ngayYC ?? '', r.thangYC ?? '', r.namYC ?? '', r.tu ?? '', r.den ?? '', r.noiDung ?? '',
+      ]);
+    });
+  } else if (projectKind === 'de_kfv') {
+    ws2.columns = [
+      { header: 'STT', width: 6 },
+      { header: 'Tên công việc', width: 64 },
+      { header: 'Ngày NT', width: 9 },
+      { header: 'Tháng NT', width: 9 },
+      { header: 'Năm\nNT', width: 8 },
+    ];
+    nhatKy.forEach((r) => {
+      ws2.addRow([r.stt, r.tenCongViec, r.ngayNT, r.thangNT, r.namNT]);
+    });
+  } else {
+    ws2.columns = [
+      { header: 'STT', width: 6 },
+      { header: 'Tên công việc', width: 58 },
+      { header: 'Vị trí ( Lý trình )', width: 30 },
+      { header: 'Ngày NT', width: 9 },
+      { header: 'Tháng NT', width: 9 },
+      { header: 'Năm\nNT', width: 8 },
+    ];
+    nhatKy.forEach((r) => {
+      ws2.addRow([r.stt, r.tenCongViec, r.viTri, r.ngayNT, r.thangNT, r.namNT]);
+    });
+  }
   ws2.eachRow((row, rowNumber) => {
     if (rowNumber === 1) {
       row.height = 30;
@@ -1280,13 +1570,18 @@ export async function exportDanhMucWorkbook(
           cell.font = { name: 'Times New Roman', size: 11, color: { argb: 'FF0F172A' } };
           if (rowNumber % 2 === 1) cell.fill = zebraFill;
         }
-        const isCenter = colNumber === 1 || colNumber >= 4;
+        const isCenter =
+          projectKind === 'cong'
+            ? colNumber === 1 || (colNumber >= 3 && colNumber <= 10)
+            : projectKind === 'de_kfv'
+              ? colNumber === 1 || colNumber >= 3
+              : colNumber === 1 || colNumber >= 4;
         cell.alignment = { horizontal: isCenter ? 'center' : 'left', vertical: 'middle', wrapText: true };
       });
     }
   });
 
-  // Sheet 3: Lấy mẫu (6 cột cho Điếm/Đê, 11 cột cho Cống/Đập — chuẩn mẫu 1, 2, 4, 5, 7, 8)
+  // Sheet 3: Lấy mẫu (Cống/Đập 11 cột | Đê KFV 5 cột | Điếm/Đê/San lấp 6 cột)
   const wsSample = wb.addWorksheet('Lấy mẫu', {
     views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }],
     pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
@@ -1300,6 +1595,17 @@ export async function exportDanhMucWorkbook(
         r.stt, r.tenCongViec, r.ngayNT, r.thangNT, r.namNT,
         r.ngayYC, r.thangYC, r.namYC, r.tu, r.den, r.noiDung,
       ]);
+    });
+  } else if (projectKind === 'de_kfv') {
+    wsSample.columns = [
+      { header: 'STT', width: 6 },
+      { header: 'Tên công việc', width: 64 },
+      { header: 'Ngày NT', width: 9 },
+      { header: 'Tháng NT', width: 9 },
+      { header: 'Năm\nNT', width: 8 },
+    ];
+    layMau.forEach((r) => {
+      wsSample.addRow([r.stt, r.tenCongViec, r.ngayNT, r.thangNT, r.namNT]);
     });
   } else {
     wsSample.columns = [
@@ -1334,7 +1640,9 @@ export async function exportDanhMucWorkbook(
         const isCenter =
           projectKind === 'cong'
             ? colNumber === 1 || (colNumber >= 3 && colNumber <= 10)
-            : colNumber === 1 || colNumber >= 4;
+            : projectKind === 'de_kfv'
+              ? colNumber === 1 || colNumber >= 3
+              : colNumber === 1 || colNumber >= 4;
         cell.alignment = { horizontal: isCenter ? 'center' : 'left', vertical: 'middle', wrapText: true };
       });
     }

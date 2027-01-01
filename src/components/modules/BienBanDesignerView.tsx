@@ -242,8 +242,15 @@ export function BienBanDesignerView({ notify }: Props) {
       setDtFileName(file.name);
       setParsedDt(summary);
       setProjectName(summary.projectName);
-      // Tự gợi ý loại công trình nếu thấy từ khóa cống/đập, điếm/nhà, hay đê/đường
-      if (/cống|đập|trạm bơm/i.test(summary.projectName)) {
+      // Tự gợi ý loại công trình theo từ khóa trong tên dự án / công tác
+      const worksJoined = summary.works.map((w) => w.name).join(' ');
+      if (/san lấp|phên nứa|đắp cát/i.test(summary.projectName + ' ' + worksJoined) && !/đê hữu|đê tả|BTNC/i.test(summary.projectName)) {
+        setProjectKind('san_lap');
+        setLocationDefault('Từ C14 đến C80');
+      } else if (/kfv|sikadur|khoan lỗ.*cắm thép|gờ chắn bánh/i.test(summary.projectName + ' ' + worksJoined)) {
+        setProjectKind('de_kfv');
+        setLocationDefault('Đoạn từ C242 đến C340');
+      } else if (/cống|đập|trạm bơm/i.test(summary.projectName)) {
         setProjectKind('cong');
         setLocationDefault('Tại công trình');
       } else if (/điếm|nhà|trụ sở/i.test(summary.projectName)) {
@@ -905,7 +912,7 @@ export function BienBanDesignerView({ notify }: Props) {
           </button>
           <div>
             <h2 className="text-lg font-bold text-slate-900">Tạo Danh mục Biên bản & Nhật ký từ DT + Bản vẽ</h2>
-            <p className="text-xs text-slate-500">Tách riêng form Đê (19 cột) và Điếm (12 cột) • Tự bỏ mục KL = 0 • Né ngày mưa</p>
+            <p className="text-xs text-slate-500">Chuẩn hóa đủ 5 form: Đê (19 cột) • Điếm (12 cột) • Cống/Đập (11 cột) • Đê KFV (12/5 cột) • San lấp (12/6 cột)</p>
           </div>
         </div>
         {listBienBan.length > 0 && (
@@ -927,9 +934,11 @@ export function BienBanDesignerView({ notify }: Props) {
           <div className="grid grid-cols-1 gap-2.5">
             {(
               [
-                { id: 'de', label: 'Công trình Đê / Đường', desc: 'Form 19 cột • Chia lớp đắp 15/30cm • PS/PĐ' },
-                { id: 'diem', label: 'Công trình Điếm / Nhà cửa', desc: 'Form 12 cột • Kết cấu móng, cột, giằng, mái' },
-                { id: 'cong', label: 'Công trình Cống / Đập', desc: 'Form 11 cột • Đê quây, ép cọc/cọc tre, khớp PVC, van' },
+                { id: 'de', label: 'Đê / Đường (Mẫu 2, 3, 6)', desc: '19 cột List • 6 cột NK & Mẫu • Chia lớp 15/30cm' },
+                { id: 'diem', label: 'Điếm / Nhà cửa (Mẫu 1, 4, 5)', desc: '12 cột List • 6 cột NK & Mẫu • Móng, cột, giằng, mái' },
+                { id: 'cong', label: 'Cống / Đập (Mẫu 7, 8, 9)', desc: '11 cột đồng bộ cả List, Nhật ký & Mẫu' },
+                { id: 'de_kfv', label: 'Đê KFV / Gia cố mái (Mẫu 10)', desc: '12 cột List • 5 cột NK & Mẫu • Sikadur, vai đê, gờ chắn' },
+                { id: 'san_lap', label: 'San lấp / Cọc tre & Phên nứa (Mẫu 10)', desc: '12 cột List • 6 cột NK & Mẫu • Đắp theo cao trình' },
               ] as const
             ).map((opt) => (
               <button
@@ -937,8 +946,16 @@ export function BienBanDesignerView({ notify }: Props) {
                 type="button"
                 onClick={() => {
                   setProjectKind(opt.id);
-                  if (opt.id === 'diem') setLocationDefault('Tại công trình');
+                  if (opt.id === 'diem' || opt.id === 'cong') setLocationDefault('Tại công trình');
                   if (opt.id === 'de') setLocationDefault('Từ CN1A đến CN44');
+                  if (opt.id === 'de_kfv') {
+                    setLocationDefault('Đoạn từ C242 đến C340');
+                    setSegmentsText('C242-C269, C269-C294, C294-C318, C318-C340');
+                  }
+                  if (opt.id === 'san_lap') {
+                    setLocationDefault('Từ C14 đến C80');
+                    setSegmentsText('C14-C48, C48-C80');
+                  }
                 }}
                 className={`rounded-xl border p-3 text-left transition cursor-pointer ${
                   projectKind === opt.id
@@ -1326,8 +1343,12 @@ export function BienBanDesignerView({ notify }: Props) {
                   <tr>
                     <th className="p-2 text-center w-12">STT</th>
                     <th className="p-2 text-left">Tên công việc</th>
-                    <th className="p-2 text-left w-56">Vị trí (Lý trình)</th>
+                    {projectKind !== 'cong' && projectKind !== 'de_kfv' && (
+                      <th className="p-2 text-left w-56">Vị trí (Lý trình)</th>
+                    )}
                     <th className="p-2 text-center w-28">Ngày NT</th>
+                    {projectKind === 'cong' && <th className="p-2 text-center w-28">Ngày YC</th>}
+                    {projectKind === 'cong' && <th className="p-2 text-left min-w-[200px]">Nội dung</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -1335,10 +1356,18 @@ export function BienBanDesignerView({ notify }: Props) {
                     <tr key={row.stt} className={row.isRain ? 'bg-rose-50 text-rose-800 italic' : row.stt % 2 === 0 ? 'bg-slate-50' : 'bg-white'}>
                       <td className="border-t border-slate-200 p-2 text-center">{row.stt}</td>
                       <td className="border-t border-slate-200 p-2 whitespace-pre-line">{row.tenCongViec}</td>
-                      <td className="border-t border-slate-200 p-2">{row.viTri}</td>
+                      {projectKind !== 'cong' && projectKind !== 'de_kfv' && (
+                        <td className="border-t border-slate-200 p-2">{row.viTri}</td>
+                      )}
                       <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
                         {row.ngayNT}/{row.thangNT}/{row.namNT}
                       </td>
+                      {projectKind === 'cong' && (
+                        <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
+                          {row.ngayYC ? `${row.ngayYC}/${row.thangYC}/${row.namYC}` : ''}
+                        </td>
+                      )}
+                      {projectKind === 'cong' && <td className="border-t border-slate-200 p-2">{row.noiDung || ''}</td>}
                     </tr>
                   ))}
                 </tbody>
@@ -1353,7 +1382,9 @@ export function BienBanDesignerView({ notify }: Props) {
                   <tr>
                     <th className="p-2 text-center w-12">STT</th>
                     <th className="p-2 text-left">Tên công việc lấy mẫu</th>
-                    {projectKind !== 'cong' && <th className="p-2 text-left w-56">Vị trí (Lý trình)</th>}
+                    {projectKind !== 'cong' && projectKind !== 'de_kfv' && (
+                      <th className="p-2 text-left w-56">Vị trí (Lý trình)</th>
+                    )}
                     <th className="p-2 text-center w-28">Ngày lấy mẫu</th>
                     {projectKind === 'cong' && <th className="p-2 text-center w-28">Ngày YC</th>}
                     {projectKind === 'cong' && <th className="p-2 text-left min-w-[200px]">Nội dung</th>}
@@ -1364,7 +1395,9 @@ export function BienBanDesignerView({ notify }: Props) {
                     <tr key={row.stt} className={i % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
                       <td className="border-t border-slate-200 p-2 text-center">{row.stt}</td>
                       <td className="border-t border-slate-200 p-2">{row.tenCongViec}</td>
-                      {projectKind !== 'cong' && <td className="border-t border-slate-200 p-2">{row.viTri}</td>}
+                      {projectKind !== 'cong' && projectKind !== 'de_kfv' && (
+                        <td className="border-t border-slate-200 p-2">{row.viTri}</td>
+                      )}
                       <td className="border-t border-slate-200 p-2 text-center whitespace-nowrap">
                         {row.ngayNT}/{row.thangNT}/{row.namNT}
                       </td>

@@ -77,33 +77,52 @@ export function parseDanhMucExcel(buffer: ArrayBuffer): {
   const listBienBan: DanhMucRow[] = [];
   const nhatKy: NhatKyRow[] = [];
 
+  const findCol = (hdr: string[], re: RegExp, fallback: number): number => {
+    const idx = hdr.findIndex((h) => re.test(h));
+    return idx >= 0 ? idx : fallback;
+  };
+
   const bbSheetName = wb.SheetNames.find((n) => /list\s*bien\s*ban/i.test(n)) || wb.SheetNames[0];
   if (bbSheetName && wb.Sheets[bbSheetName]) {
     const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[bbSheetName], { header: 1, defval: '' });
+    const hdr = (rows[0] || []).map((c) => cleanStr(c).replace(/\s+/g, ' ').toLowerCase());
+    const cTen = findCol(hdr, /tên công việc|ten cong viec/i, 1);
+    const hasViTri = hdr.some((h) => /vị trí|lý trình|vi tri/i.test(h));
+    const cViTri = hasViTri ? findCol(hdr, /vị trí|lý trình|vi tri/i, 2) : -1;
+    const cNgayNT = findCol(hdr, /ngày\s*nt/i, hasViTri ? 3 : 2);
+    const cThangNT = findCol(hdr, /tháng\s*nt/i, cNgayNT + 1);
+    const cNamNT = findCol(hdr, /năm\s*nt/i, cNgayNT + 2);
+    const cNgayYC = findCol(hdr, /ngày\s*yc/i, cNamNT + 1);
+    const cThangYC = findCol(hdr, /tháng\s*yc/i, cNgayYC + 1);
+    const cNamYC = findCol(hdr, /năm\s*yc/i, cNgayYC + 2);
+    const cTu = findCol(hdr, /^từ$/i, cNamYC + 1);
+    const cDen = findCol(hdr, /^đến$/i, cTu + 1);
+    const cNoiDung = findCol(hdr, /nội dung/i, hdr.length > 15 ? 18 : cDen + 1);
+
     for (let i = 1; i < rows.length; i++) {
       const r = rows[i] || [];
-      const ten = cleanStr(r[1]);
+      const ten = cleanStr(r[cTen]);
       if (!ten) continue;
       listBienBan.push({
         stt: toNumOrEmpty(r[0]),
         tenCongViec: ten,
-        viTri: cleanStr(r[2]) || 'Tại công trình',
-        ngayNT: toNumOrEmpty(r[3]),
-        thangNT: toNumOrEmpty(r[4]),
-        namNT: toNumOrEmpty(r[5]),
-        ngayYC: toNumOrEmpty(r[6]),
-        thangYC: toNumOrEmpty(r[7]),
-        namYC: toNumOrEmpty(r[8]),
-        tu: cleanStr(r[9]) || '14h30',
-        den: cleanStr(r[10]) || '15h30',
-        ngayBatDau: cleanStr(r[11]),
-        soNgay: toNumOrEmpty(r[12]),
-        ngayKetThuc: cleanStr(r[13]),
-        ngayLayMauDoChat: cleanStr(r[14]),
-        viTriLayMauPS: cleanStr(r[15]),
-        viTriLayMauPD: cleanStr(r[16]),
-        loaiVatLieu: cleanStr(r[17]),
-        noiDung: cleanStr(r[18] ?? r[11]),
+        viTri: cViTri >= 0 ? cleanStr(r[cViTri]) || 'Tại công trình' : 'Tại công trình',
+        ngayNT: toNumOrEmpty(r[cNgayNT]),
+        thangNT: toNumOrEmpty(r[cThangNT]),
+        namNT: toNumOrEmpty(r[cNamNT]),
+        ngayYC: toNumOrEmpty(r[cNgayYC]),
+        thangYC: toNumOrEmpty(r[cThangYC]),
+        namYC: toNumOrEmpty(r[cNamYC]),
+        tu: cleanStr(r[cTu]) || '14h30',
+        den: cleanStr(r[cDen]) || '15h30',
+        ngayBatDau: hdr.length > 15 ? cleanStr(r[11]) : '',
+        soNgay: hdr.length > 15 ? toNumOrEmpty(r[12]) : '',
+        ngayKetThuc: hdr.length > 15 ? cleanStr(r[13]) : '',
+        ngayLayMauDoChat: hdr.length > 15 ? cleanStr(r[14]) : '',
+        viTriLayMauPS: hdr.length > 15 ? cleanStr(r[15]) : '',
+        viTriLayMauPD: hdr.length > 15 ? cleanStr(r[16]) : '',
+        loaiVatLieu: hdr.length > 15 ? cleanStr(r[17]) : '',
+        noiDung: cleanStr(r[cNoiDung]),
       });
     }
   }
@@ -111,17 +130,25 @@ export function parseDanhMucExcel(buffer: ArrayBuffer): {
   const nkSheetName = wb.SheetNames.find((n) => /nhật\s*ký|nhat\s*ky/i.test(n));
   if (nkSheetName && wb.Sheets[nkSheetName]) {
     const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[nkSheetName], { header: 1, defval: '' });
+    const hdr = (rows[0] || []).map((c) => cleanStr(c).replace(/\s+/g, ' ').toLowerCase());
+    const cTen = findCol(hdr, /tên công việc|ten cong viec/i, 1);
+    const hasViTri = hdr.some((h) => /vị trí|lý trình|vi tri/i.test(h));
+    const cViTri = hasViTri ? findCol(hdr, /vị trí|lý trình|vi tri/i, 2) : -1;
+    const cNgayNT = findCol(hdr, /ngày\s*nt/i, hasViTri ? 3 : 2);
+    const cThangNT = findCol(hdr, /tháng\s*nt/i, cNgayNT + 1);
+    const cNamNT = findCol(hdr, /năm\s*nt/i, cNgayNT + 2);
+
     for (let i = 1; i < rows.length; i++) {
       const r = rows[i] || [];
-      const ten = cleanStr(r[1]);
-      const ngay = toNumOrEmpty(r[3]);
-      const thang = toNumOrEmpty(r[4]);
-      const nam = toNumOrEmpty(r[5]);
+      const ten = cleanStr(r[cTen]);
+      const ngay = toNumOrEmpty(r[cNgayNT]);
+      const thang = toNumOrEmpty(r[cThangNT]);
+      const nam = toNumOrEmpty(r[cNamNT]);
       if (!ten || ngay === '' || thang === '' || nam === '') continue;
       nhatKy.push({
         stt: Number(r[0]) || nhatKy.length + 1,
         tenCongViec: ten,
-        viTri: cleanStr(r[2]) || 'Tại công trình',
+        viTri: cViTri >= 0 ? cleanStr(r[cViTri]) || 'Tại công trình' : 'Tại công trình',
         ngayNT: Number(ngay),
         thangNT: Number(thang),
         namNT: Number(nam),
