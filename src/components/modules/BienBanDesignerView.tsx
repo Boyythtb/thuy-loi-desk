@@ -391,12 +391,12 @@ export function BienBanDesignerView({ notify }: Props) {
     }
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (!parsedDt || listBienBan.length === 0) {
       notify('Hãy bấm "Tạo bảng xem trước" trước khi xuất file Excel.', 'warning');
       return;
     }
-    const blob = exportDanhMucWorkbook(projectKind, projectName || parsedDt.projectName, listBienBan, nhatKy, parsedDt);
+    const blob = await exportDanhMucWorkbook(projectKind, projectName || parsedDt.projectName, listBienBan, nhatKy, parsedDt);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -602,10 +602,12 @@ export function BienBanDesignerView({ notify }: Props) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-sm font-bold text-slate-900">
-                3. Thông tin công trình & Thành phần ký (dùng chung cho cả Nhật ký & Phiếu YC + BBNT)
+                {isDiary ? '3. Thành phần ký trang Nhật ký thi công (4 bên)' : '3. Thông tin công trình & Thành phần ký (Phiếu YCNT + BBNT)'}
               </div>
               <p className="text-xs text-slate-500">
-                Điền 1 lần dùng chung cho cả 2 file Word. Để trống ô nào sẽ giữ nguyên nét chấm `......` hoặc tên trên mẫu.
+                {isDiary
+                  ? 'Chỉ hiển thị đúng 4 bên ký có trên trang Nhật ký thi công. Để trống sẽ giữ nguyên theo mẫu.'
+                  : 'Chỉ hiển thị các mục cần cho Phiếu YCNT & BBNT. Để trống sẽ giữ nguyên nét chấm `......`.'}
               </p>
             </div>
             <button
@@ -623,239 +625,271 @@ export function BienBanDesignerView({ notify }: Props) {
             </button>
           </div>
 
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {isDiary ? (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Tỉnh / Địa danh</label>
-                <input
-                  type="text"
-                  value={wordMeta.province}
-                  onChange={(e) => updateWordMeta('province', e.target.value)}
-                  placeholder="VD: Hưng Yên, Thái Bình..."
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Tên gói thầu / Dự án</label>
-                <input
-                  type="text"
-                  value={wordMeta.packageName}
-                  onChange={(e) => updateWordMeta('packageName', e.target.value)}
-                  placeholder="Nhập tên gói thầu của công trình..."
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Hạng mục / Tên công trình</label>
-                <input
-                  type="text"
-                  value={wordMeta.projectTitle}
-                  onChange={(e) => updateWordMeta('projectTitle', e.target.value)}
-                  placeholder="VD: Sửa chữa mặt đê... hoặc Xây dựng điếm... hoặc Cống..."
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
+                <label className="block text-xs font-semibold text-slate-600 mb-1">1. Đại diện Chủ đầu tư (Họ tên)</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={wordMeta.investorName}
+                    onChange={(e) => updateWordMeta('investorName', e.target.value)}
+                    placeholder="Tên đơn vị (nếu đổi)"
+                    className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={wordMeta.investorPerson}
+                    onChange={(e) => updateWordMeta('investorPerson', e.target.value)}
+                    placeholder="Họ và tên cán bộ"
+                    className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Số hợp đồng & ngày ký</label>
-                <input
-                  type="text"
-                  value={wordMeta.contractInfo}
-                  onChange={(e) => updateWordMeta('contractInfo', e.target.value)}
-                  placeholder="VD: Số .../HĐTC ngày ..."
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3 border-t border-slate-100 pt-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Chủ đầu tư / Ban QLDA</label>
-                <input
-                  type="text"
-                  value={wordMeta.investorName}
-                  onChange={(e) => updateWordMeta('investorName', e.target.value)}
-                  placeholder="Tên Chủ đầu tư / Ban QLDA..."
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Đại diện Chủ đầu tư (Nhật ký)</label>
-                <input
-                  type="text"
-                  value={wordMeta.investorPerson}
-                  onChange={(e) => updateWordMeta('investorPerson', e.target.value)}
-                  placeholder="Họ và tên cán bộ..."
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Đơn vị QL&SD & Cán bộ (nếu có)</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">2. Đại diện Đơn vị QL&SD (Họ tên)</label>
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
                     value={wordMeta.qlsdUnit}
                     onChange={(e) => updateWordMeta('qlsdUnit', e.target.value)}
-                    placeholder="Tên đơn vị"
+                    placeholder="Tên đơn vị (nếu đổi)"
                     className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
                   />
                   <input
                     type="text"
                     value={wordMeta.qlsdPerson}
                     onChange={(e) => updateWordMeta('qlsdPerson', e.target.value)}
-                    placeholder="Họ và tên"
-                    className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Đơn vị Tư vấn giám sát (TVGS)</label>
-                <input
-                  type="text"
-                  value={wordMeta.tvgsCompany}
-                  onChange={(e) => updateWordMeta('tvgsCompany', e.target.value)}
-                  placeholder="Tên công ty TVGS..."
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ TVGS 1 & Chức vụ</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={wordMeta.tvgsPerson1}
-                    onChange={(e) => updateWordMeta('tvgsPerson1', e.target.value)}
-                    placeholder="Họ và tên"
-                    className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={wordMeta.tvgsRole1}
-                    onChange={(e) => updateWordMeta('tvgsRole1', e.target.value)}
-                    placeholder="Chức vụ"
+                    placeholder="Họ và tên cán bộ"
                     className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ TVGS 2 & Chức vụ</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">3. Đại diện Đơn vị QL / Hạt QLĐĐ (Họ tên)</label>
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
-                    value={wordMeta.tvgsPerson2}
-                    onChange={(e) => updateWordMeta('tvgsPerson2', e.target.value)}
-                    placeholder="Họ và tên"
+                    value={wordMeta.coordUnitLabel}
+                    onChange={(e) => updateWordMeta('coordUnitLabel', e.target.value)}
+                    placeholder="VD: Hạt QLĐĐ..."
                     className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
                   />
-                  <input
-                    type="text"
-                    value={wordMeta.tvgsRole2}
-                    onChange={(e) => updateWordMeta('tvgsRole2', e.target.value)}
-                    placeholder="Chức vụ"
-                    className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Đơn vị phối hợp / Quản lý (nếu có)</label>
-                <input
-                  type="text"
-                  value={wordMeta.coordUnitLabel}
-                  onChange={(e) => updateWordMeta('coordUnitLabel', e.target.value)}
-                  placeholder="VD: Hạt QLĐĐ... hoặc Ban QLDA... hoặc Xã..."
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ phối hợp 1 & Chức vụ</label>
-                <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
                     value={wordMeta.coordPerson1}
                     onChange={(e) => updateWordMeta('coordPerson1', e.target.value)}
-                    placeholder="Họ và tên"
-                    className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={wordMeta.coordRole1}
-                    onChange={(e) => updateWordMeta('coordRole1', e.target.value)}
-                    placeholder="Chức vụ"
+                    placeholder="Họ và tên cán bộ"
                     className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ phối hợp 2 & Chức vụ</label>
-                <div className="grid grid-cols-2 gap-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">4. Đại diện Đơn vị thi công (Họ tên)</label>
+                <input
+                  type="text"
+                  value={wordMeta.contractorCommander}
+                  onChange={(e) => updateWordMeta('contractorCommander', e.target.value)}
+                  placeholder="Họ và tên cán bộ kỹ thuật..."
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Tỉnh / Địa danh</label>
                   <input
                     type="text"
-                    value={wordMeta.coordPerson2}
-                    onChange={(e) => updateWordMeta('coordPerson2', e.target.value)}
-                    placeholder="Họ và tên"
-                    className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    value={wordMeta.province}
+                    onChange={(e) => updateWordMeta('province', e.target.value)}
+                    placeholder="VD: Hưng Yên, Thái Bình..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Tên gói thầu / Dự án</label>
                   <input
                     type="text"
-                    value={wordMeta.coordRole2}
-                    onChange={(e) => updateWordMeta('coordRole2', e.target.value)}
-                    placeholder="Chức vụ"
-                    className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    value={wordMeta.packageName}
+                    onChange={(e) => updateWordMeta('packageName', e.target.value)}
+                    placeholder="Nhập tên gói thầu của công trình..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Hạng mục / Tên công trình</label>
+                  <input
+                    type="text"
+                    value={wordMeta.projectTitle}
+                    onChange={(e) => updateWordMeta('projectTitle', e.target.value)}
+                    placeholder="VD: Sửa chữa mặt đê... hoặc Xây dựng điếm... hoặc Cống..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Số hợp đồng & ngày ký</label>
+                  <input
+                    type="text"
+                    value={wordMeta.contractInfo}
+                    onChange={(e) => updateWordMeta('contractInfo', e.target.value)}
+                    placeholder="VD: Số .../HĐTC ngày ..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Đơn vị thi công</label>
-                <input
-                  type="text"
-                  value={wordMeta.contractorLead}
-                  onChange={(e) => updateWordMeta('contractorLead', e.target.value)}
-                  placeholder="Tên công ty / nhà thầu thi công..."
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ ĐVTC 1 & Chức vụ</label>
-                <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3 border-t border-slate-100 pt-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Đơn vị Tư vấn giám sát (TVGS)</label>
                   <input
                     type="text"
-                    value={wordMeta.contractorCommander}
-                    onChange={(e) => updateWordMeta('contractorCommander', e.target.value)}
-                    placeholder="Họ và tên"
-                    className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={wordMeta.contractorCommanderRole}
-                    onChange={(e) => updateWordMeta('contractorCommanderRole', e.target.value)}
-                    placeholder="Chức vụ"
-                    className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    value={wordMeta.tvgsCompany}
+                    onChange={(e) => updateWordMeta('tvgsCompany', e.target.value)}
+                    placeholder="Tên công ty TVGS..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ ĐVTC 2 & Chức vụ</label>
-                <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ TVGS 1 & Chức vụ</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={wordMeta.tvgsPerson1}
+                      onChange={(e) => updateWordMeta('tvgsPerson1', e.target.value)}
+                      placeholder="Họ và tên"
+                      className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={wordMeta.tvgsRole1}
+                      onChange={(e) => updateWordMeta('tvgsRole1', e.target.value)}
+                      placeholder="Chức vụ"
+                      className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ TVGS 2 & Chức vụ</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={wordMeta.tvgsPerson2}
+                      onChange={(e) => updateWordMeta('tvgsPerson2', e.target.value)}
+                      placeholder="Họ và tên"
+                      className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={wordMeta.tvgsRole2}
+                      onChange={(e) => updateWordMeta('tvgsRole2', e.target.value)}
+                      placeholder="Chức vụ"
+                      className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Đơn vị phối hợp / Quản lý</label>
                   <input
                     type="text"
-                    value={wordMeta.contractorTech2}
-                    onChange={(e) => updateWordMeta('contractorTech2', e.target.value)}
-                    placeholder="Họ và tên"
-                    className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    value={wordMeta.coordUnitLabel}
+                    onChange={(e) => updateWordMeta('coordUnitLabel', e.target.value)}
+                    placeholder="VD: Hạt QLĐĐ... hoặc Ban QLDA... hoặc Xã..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ phối hợp 1 & Chức vụ</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={wordMeta.coordPerson1}
+                      onChange={(e) => updateWordMeta('coordPerson1', e.target.value)}
+                      placeholder="Họ và tên"
+                      className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={wordMeta.coordRole1}
+                      onChange={(e) => updateWordMeta('coordRole1', e.target.value)}
+                      placeholder="Chức vụ"
+                      className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ phối hợp 2 & Chức vụ</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={wordMeta.coordPerson2}
+                      onChange={(e) => updateWordMeta('coordPerson2', e.target.value)}
+                      placeholder="Họ và tên"
+                      className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={wordMeta.coordRole2}
+                      onChange={(e) => updateWordMeta('coordRole2', e.target.value)}
+                      placeholder="Chức vụ"
+                      className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Đơn vị thi công</label>
                   <input
                     type="text"
-                    value={wordMeta.contractorTech2Role}
-                    onChange={(e) => updateWordMeta('contractorTech2Role', e.target.value)}
-                    placeholder="Chức vụ"
-                    className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    value={wordMeta.contractorLead}
+                    onChange={(e) => updateWordMeta('contractorLead', e.target.value)}
+                    placeholder="Tên công ty / nhà thầu thi công..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ ĐVTC 1 & Chức vụ</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={wordMeta.contractorCommander}
+                      onChange={(e) => updateWordMeta('contractorCommander', e.target.value)}
+                      placeholder="Họ và tên"
+                      className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={wordMeta.contractorCommanderRole}
+                      onChange={(e) => updateWordMeta('contractorCommanderRole', e.target.value)}
+                      placeholder="Chức vụ"
+                      className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Cán bộ ĐVTC 2 & Chức vụ</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={wordMeta.contractorTech2}
+                      onChange={(e) => updateWordMeta('contractorTech2', e.target.value)}
+                      placeholder="Họ và tên"
+                      className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={wordMeta.contractorTech2Role}
+                      onChange={(e) => updateWordMeta('contractorTech2Role', e.target.value)}
+                      placeholder="Chức vụ"
+                      className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     );

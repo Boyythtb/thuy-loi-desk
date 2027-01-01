@@ -421,7 +421,26 @@ export async function generatePhieuAndBbntWordDocx(
     }
     if (meta.projectTitle.trim()) {
       replaceTextInNode(doc, wrapper, 'Sửa chữa, gia cố mặt đê, mái đê đoạn từ', meta.projectTitle.trim());
-      replaceTextInNode(doc, wrapper, 'K9+300-K9+930 đê Hữu Trà Lý xã Thư Trì', '');
+      const parasRm = Array.from(wrapper.getElementsByTagNameNS(W_NS, 'p'));
+      for (const pRm of parasRm) {
+        if (getParagraphText(pRm).trim() === 'K9+300-K9+930 đê Hữu Trà Lý xã Thư Trì') {
+          pRm.parentNode?.removeChild(pRm);
+        }
+      }
+    }
+
+    // Đảm bảo Phiếu YCNT (trang 1) và Biên bản Nghiệm thu (trang 2) luôn tách trang sạch sẽ
+    const wrapperChildren = Array.from(wrapper.childNodes).filter((n) => n.nodeType === 1) as Element[];
+    for (let wi = 1; wi < wrapperChildren.length; wi++) {
+      const el = wrapperChildren[wi];
+      if (el.localName === 'p' && /CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM/i.test(getParagraphText(el))) {
+        const prev = wrapperChildren[wi - 1];
+        const hasBreak = prev.getElementsByTagNameNS(W_NS, 'br').length > 0;
+        if (!hasBreak) {
+          wrapper.insertBefore(createPageBreakParagraph(doc), el);
+        }
+        break;
+      }
     }
     if (meta.contractInfo.trim()) {
       replaceTextInNode(

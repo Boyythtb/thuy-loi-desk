@@ -1,3 +1,4 @@
+import ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
 
 export type ProjectKind = 'de' | 'diem' | 'cong';
@@ -851,42 +852,57 @@ export function generateDanhMucAndNhatKy(
   };
 }
 
-export function exportDanhMucWorkbook(
+export async function exportDanhMucWorkbook(
   projectKind: ProjectKind,
   projectName: string,
   listBienBan: DanhMucRow[],
   nhatKy: NhatKyRow[],
   dt: ParsedDtSummary
-): Blob {
-  const wb = XLSX.utils.book_new();
+): Promise<Blob> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'ThủyLợi Desk';
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+  };
+  const headerFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E4E79' } };
+  const groupFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F1FA' } };
+  const zebraFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+  const rainFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF2F2' } };
 
   // Sheet 1: List bien ban (tách chuẩn 12 cột cho Điếm, 19 cột cho Đê)
+  const ws1 = wb.addWorksheet('List bien ban', {
+    views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }],
+    pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+  });
+
   if (projectKind === 'diem') {
-    const aoa1: unknown[][] = [
-      ['STT', 'Tên công việc', 'Vị trí ( Lý trình )', 'Ngày NT', 'Tháng NT', 'Năm\nNT', 'Ngày YC', 'Tháng YC', 'Năm YC', 'Từ', 'Đến', 'Nội dung công việc'],
-      ...listBienBan.map((r) => [
+    const headers = ['STT', 'Tên công việc', 'Vị trí ( Lý trình )', 'Ngày NT', 'Tháng NT', 'Năm\nNT', 'Ngày YC', 'Tháng YC', 'Năm YC', 'Từ', 'Đến', 'Nội dung công việc'];
+    const widths = [6, 48, 28, 9, 9, 8, 9, 9, 8, 8, 8, 52];
+    ws1.columns = headers.map((h, i) => ({ header: h, width: widths[i] }));
+    listBienBan.forEach((r) => {
+      ws1.addRow([
         r.stt, r.tenCongViec, r.viTri, r.ngayNT, r.thangNT, r.namNT,
         r.ngayYC, r.thangYC, r.namYC, r.tu, r.den, r.noiDung,
-      ]),
-    ];
-    const ws1 = XLSX.utils.aoa_to_sheet(aoa1);
-    ws1['!cols'] = [
-      { wch: 6 }, { wch: 48 }, { wch: 28 }, { wch: 9 }, { wch: 9 }, { wch: 8 },
-      { wch: 9 }, { wch: 9 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 52 },
-    ];
-    XLSX.utils.book_append_sheet(wb, ws1, 'List bien ban');
+      ]);
+    });
   } else {
-    const aoa1: unknown[][] = [
-      [
-        'STT', 'Tên công việc', 'Vị trí ( Lý trình )',
-        'Ngày NT', 'Tháng NT', 'Năm\nNT',
-        'Ngày YC', 'Tháng YC', 'Năm YC',
-        'Từ', 'Đến',
-        'Ngày bắt đầu', 'Số ngày \nthực hiện', 'Ngày kết thúc',
-        'Ngày lấy mẫu \nđộ chặt', 'Vị trí lấy mẫu PS', 'Vị trí lấy mẫu PĐ',
-        'Loại vật liệu', 'Nội dung công việc',
-      ],
-      ...listBienBan.map((r) => [
+    const headers = [
+      'STT', 'Tên công việc', 'Vị trí ( Lý trình )',
+      'Ngày NT', 'Tháng NT', 'Năm\nNT',
+      'Ngày YC', 'Tháng YC', 'Năm YC',
+      'Từ', 'Đến',
+      'Ngày bắt đầu', 'Số ngày \nthực hiện', 'Ngày kết thúc',
+      'Ngày lấy mẫu \nđộ chặt', 'Vị trí lấy mẫu PS', 'Vị trí lấy mẫu PĐ',
+      'Loại vật liệu', 'Nội dung công việc',
+    ];
+    const widths = [6, 50, 28, 9, 9, 8, 9, 9, 8, 8, 8, 13, 11, 13, 14, 16, 16, 16, 50];
+    ws1.columns = headers.map((h, i) => ({ header: h, width: widths[i] }));
+    listBienBan.forEach((r) => {
+      ws1.addRow([
         r.stt, r.tenCongViec, r.viTri,
         r.ngayNT, r.thangNT, r.namNT,
         r.ngayYC, r.thangYC, r.namYC,
@@ -894,39 +910,131 @@ export function exportDanhMucWorkbook(
         r.ngayBatDau, r.soNgay, r.ngayKetThuc,
         r.ngayLayMauDoChat, r.viTriLayMauPS, r.viTriLayMauPD,
         r.loaiVatLieu, r.noiDung,
-      ]),
-    ];
-    const ws1 = XLSX.utils.aoa_to_sheet(aoa1);
-    ws1['!cols'] = [
-      { wch: 6 }, { wch: 50 }, { wch: 28 }, { wch: 9 }, { wch: 9 }, { wch: 8 },
-      { wch: 9 }, { wch: 9 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 13 },
-      { wch: 11 }, { wch: 13 }, { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 50 },
-    ];
-    XLSX.utils.book_append_sheet(wb, ws1, 'List bien ban');
+      ]);
+    });
   }
 
+  ws1.eachRow((row, rowNumber) => {
+    if (rowNumber === 1) {
+      row.height = 34;
+      row.eachCell((cell) => {
+        cell.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = headerFill;
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cell.border = thinBorder;
+      });
+    } else {
+      const meta = listBienBan[rowNumber - 2];
+      const isGroup = Boolean(meta?._isGroupHeader);
+      const maxLen = Math.max(meta?.tenCongViec?.length || 0, meta?.noiDung?.length || 0);
+      row.height = maxLen > 120 ? 44 : maxLen > 65 ? 32 : 24;
+      row.eachCell((cell, colNumber) => {
+        cell.font = { name: 'Times New Roman', size: 11, bold: isGroup, color: { argb: 'FF0F172A' } };
+        cell.border = thinBorder;
+        if (isGroup) cell.fill = groupFill;
+        else if (rowNumber % 2 === 1) cell.fill = zebraFill;
+        const isCenter = colNumber === 1 || (colNumber >= 4 && colNumber <= 15);
+        cell.alignment = { horizontal: isCenter ? 'center' : 'left', vertical: 'middle', wrapText: true };
+      });
+    }
+  });
+
   // Sheet 2: Nhật ký
-  const aoa2: unknown[][] = [
-    ['STT', 'Tên công việc', 'Vị trí ( Lý trình )', 'Ngày NT', 'Tháng NT', 'Năm\nNT'],
-    ...nhatKy.map((r) => [r.stt, r.tenCongViec, r.viTri, r.ngayNT, r.thangNT, r.namNT]),
+  const ws2 = wb.addWorksheet('Nhật ký', {
+    views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }],
+    pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+  });
+  ws2.columns = [
+    { header: 'STT', width: 6 },
+    { header: 'Tên công việc', width: 58 },
+    { header: 'Vị trí ( Lý trình )', width: 30 },
+    { header: 'Ngày NT', width: 9 },
+    { header: 'Tháng NT', width: 9 },
+    { header: 'Năm\nNT', width: 8 },
   ];
-  const ws2 = XLSX.utils.aoa_to_sheet(aoa2);
-  ws2['!cols'] = [{ wch: 6 }, { wch: 58 }, { wch: 30 }, { wch: 9 }, { wch: 9 }, { wch: 8 }];
-  XLSX.utils.book_append_sheet(wb, ws2, 'Nhật ký');
+  nhatKy.forEach((r) => {
+    ws2.addRow([r.stt, r.tenCongViec, r.viTri, r.ngayNT, r.thangNT, r.namNT]);
+  });
+  ws2.eachRow((row, rowNumber) => {
+    if (rowNumber === 1) {
+      row.height = 30;
+      row.eachCell((cell) => {
+        cell.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = headerFill;
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cell.border = thinBorder;
+      });
+    } else {
+      const item = nhatKy[rowNumber - 2];
+      const lineCount = (item?.tenCongViec || '').split('\n').length;
+      row.height = item?.isRain ? 24 : Math.max(28, lineCount * 16 + 10);
+      row.eachCell((cell, colNumber) => {
+        cell.border = thinBorder;
+        if (item?.isRain) {
+          cell.font = { name: 'Times New Roman', size: 11, italic: true, color: { argb: 'FF991B1B' } };
+          cell.fill = rainFill;
+        } else {
+          cell.font = { name: 'Times New Roman', size: 11, color: { argb: 'FF0F172A' } };
+          if (rowNumber % 2 === 1) cell.fill = zebraFill;
+        }
+        const isCenter = colNumber === 1 || colNumber >= 4;
+        cell.alignment = { horizontal: isCenter ? 'center' : 'left', vertical: 'middle', wrapText: true };
+      });
+    }
+  });
 
   // Sheet 3: Tổng hợp VT & Máy (DT)
-  const aoa3: unknown[][] = [
-    [`BẢNG ĐỐI CHIẾU VẬT TƯ & MÁY THI CÔNG — ${projectName}`],
-    ['Nhóm', 'Mã hiệu', 'Tên vật tư / Máy', 'Đơn vị', 'Khối lượng trong DT'],
+  const ws3 = wb.addWorksheet('Tổng hợp VT & Máy (DT)', {
+    pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+  });
+  ws3.columns = [
+    { header: '', width: 12 },
+    { header: '', width: 14 },
+    { header: '', width: 52 },
+    { header: '', width: 12 },
+    { header: '', width: 18 },
+  ];
+  ws3.getRow(1).values = [`BẢNG ĐỐI CHIẾU VẬT TƯ & MÁY THI CÔNG — ${projectName}`];
+  ws3.mergeCells('A1:E1');
+  ws3.getRow(1).height = 28;
+  ws3.getCell('A1').font = { name: 'Times New Roman', size: 12, bold: true, color: { argb: 'FF1E4E79' } };
+  ws3.getCell('A1').alignment = { horizontal: 'left', vertical: 'middle' };
+
+  const headerRow3 = ws3.addRow(['Nhóm', 'Mã hiệu', 'Tên vật tư / Máy', 'Đơn vị', 'Khối lượng trong DT']);
+  headerRow3.height = 26;
+  headerRow3.eachCell((cell) => {
+    cell.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = headerFill;
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.border = thinBorder;
+  });
+
+  const vtAll = [
     ...dt.materials.map((m) => ['Vật liệu', m.code, m.name, m.unit, m.volume]),
     ...dt.machines.map((m) => ['Máy TC', m.code, m.name, m.unit, m.volume]),
   ];
-  const ws3 = XLSX.utils.aoa_to_sheet(aoa3);
-  ws3['!cols'] = [{ wch: 12 }, { wch: 14 }, { wch: 50 }, { wch: 12 }, { wch: 18 }];
-  XLSX.utils.book_append_sheet(wb, ws3, 'Tổng hợp VT & Máy (DT)');
+  vtAll.forEach((vals, i) => {
+    const r = ws3.addRow(vals);
+    r.height = 22;
+    r.eachCell((cell, colNumber) => {
+      cell.font = { name: 'Times New Roman', size: 11, color: { argb: 'FF0F172A' } };
+      cell.border = thinBorder;
+      if (i % 2 === 1) cell.fill = zebraFill;
+      if (colNumber === 5) {
+        cell.alignment = { horizontal: 'right', vertical: 'middle' };
+        cell.numFmt = '#,##0.00';
+      } else if (colNumber === 1 || colNumber === 2 || colNumber === 4) {
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      } else {
+        cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+      }
+    });
+  });
 
-  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-  return new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const buffer = await wb.xlsx.writeBuffer();
+  return new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
 }
 
 export interface DrawingExtractedInfo {
