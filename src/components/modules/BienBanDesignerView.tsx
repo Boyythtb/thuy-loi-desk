@@ -42,6 +42,7 @@ import {
   DEFAULT_KL_META,
   exportKlHoanThanhWorkbook,
   parseFilesToHangMuc,
+  parseFolderToHangMucs,
   type KlHangMuc,
   type KlMetaInfo,
 } from '../../lib/klHoanThanhEngine';
@@ -265,14 +266,43 @@ export function BienBanDesignerView({ notify }: Props) {
     }
   };
 
+  const handleFolderUploadForKl = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    try {
+      const excelEntries: { name: string; relativePath: string; buffer: ArrayBuffer }[] = [];
+      for (const f of Array.from(files)) {
+        if (!/\.(xlsx|xlsm|xls)$/i.test(f.name) || /^~\$/.test(f.name)) continue;
+        excelEntries.push({
+          name: f.name,
+          relativePath: (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name,
+          buffer: await f.arrayBuffer(),
+        });
+      }
+      const parsedHms = parseFolderToHangMucs(excelEntries);
+      if (parsedHms.length === 0) {
+        notify('Không tìm thấy file Dự toán / Khối lượng hợp lệ trong thư mục này.', 'warning');
+        return;
+      }
+      setKlHangMucs(parsedHms);
+      const totalWorks = parsedHms.reduce(
+        (s, hm) => s + hm.subSections.reduce((a, b) => a + b.items.length, 0),
+        0
+      );
+      notify(`Đã quét thư mục và nạp ${parsedHms.length} Hạng mục (${totalWorks} đầu việc)! Bỏ tích những hạng mục bạn không thực hiện nếu cần.`, 'success');
+    } catch (err) {
+      notify(`Lỗi đọc thư mục: ${err instanceof Error ? err.message : String(err)}`, 'warning');
+    }
+  };
+
   const handleExportKlExcel = async () => {
-    if (klHangMucs.length === 0) {
-      notify('Hãy nạp ít nhất 1 Hạng mục (file KL hoặc DT) trước khi xuất.', 'warning');
+    const selectedHms = klHangMucs.filter((hm) => hm.enabled !== false);
+    if (selectedHms.length === 0) {
+      notify('Hãy chọn ít nhất 1 Hạng mục (tích chọn) trước khi xuất.', 'warning');
       return;
     }
     setKlBusy(true);
     try {
-      const blob = await exportKlHoanThanhWorkbook(klHangMucs, klMeta);
+      const blob = await exportKlHoanThanhWorkbook(selectedHms, klMeta);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -823,15 +853,29 @@ export function BienBanDesignerView({ notify }: Props) {
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-sm font-bold text-slate-900">1. Danh sách Hạng mục (nạp từng bộ file KL / DT)</div>
+              <div className="text-sm font-bold text-slate-900">1. Danh sách Hạng mục (chọn cả thư mục hoặc nạp từng bộ KL / DT)</div>
               <p className="text-xs text-slate-500">
-                Hiện có: <strong>{klHangMucs.length}</strong> Hạng mục • <strong>{totalItems}</strong> đầu việc. Mỗi Hạng mục có thể chọn cùng lúc bộ file <code>DT + DTVC + KL</code>.
+                Đang chọn: <strong>{klHangMucs.filter((h) => h.enabled !== false).length}/{klHangMucs.length}</strong> Hạng mục • <strong>{totalItems}</strong> đầu việc. Giữ nguyên đầy đủ tiểu mục (<code>PHẦN ĐÊ</code>, <code>DỐC LÊN ĐÊ</code>, <code>MÓNG</code>, <code>XÂY LẮP</code>...).
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 cursor-pointer">
+                <Layers className="h-3.5 w-3.5" />
+                Chọn cả thư mục Dự toán (VD: 0.DT...)
+                <input
+                  type="file"
+                  multiple
+                  {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+                  className="hidden"
+                  onChange={(e) => {
+                    handleFolderUploadForKl(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
               <label className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer">
                 <Upload className="h-3.5 w-3.5" />
-                Nạp 1 bộ file (thêm 1 Hạng mục)
+                Thêm 1 bộ file (1 HM)
                 <input
                   type="file"
                   accept=".xlsx,.xlsm,.xls"
@@ -845,7 +889,7 @@ export function BienBanDesignerView({ notify }: Props) {
               </label>
               <label className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-100 cursor-pointer">
                 <Plus className="h-3.5 w-3.5" />
-                Chọn nhiều file (tách mỗi file = 1 HM)
+                Chọn nhiều file (1 file = 1 HM)
                 <input
                   type="file"
                   accept=".xlsx,.xlsm,.xls"
@@ -877,8 +921,18 @@ export function BienBanDesignerView({ notify }: Props) {
             <div className="space-y-2.5">
               {klHangMucs.map((hm, idx) => {
                 const count = hm.subSections.reduce((s, sub) => s + sub.items.length, 0);
+                const isEnabled = hm.enabled !== false;
                 return (
-                  <div key={hm.id} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 flex flex-wrap items-center gap-3">
+                  <div key={hm.id} className={`rounded-xl border p-3 flex flex-wrap items-center gap-3 ${isEnabled ? 'border-slate-200 bg-slate-50/60' : 'border-slate-200 bg-slate-100/50 opacity-60'}`}>
+                    <input
+                      type="checkbox"
+                      checked={isEnabled}
+                      onChange={(e) =>
+                        setKlHangMucs((prev) => prev.map((x, i) => (i === idx ? { ...x, enabled: e.target.checked } : x)))
+                      }
+                      className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                      title="Tích chọn để đưa vào file KL Hoàn thành"
+                    />
                     <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-xs font-bold text-white">
                       {idx + 1}
                     </span>
@@ -892,7 +946,7 @@ export function BienBanDesignerView({ notify }: Props) {
                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-emerald-500 focus:outline-none"
                       />
                       <div className="text-[11px] text-slate-500">
-                        {count} đầu việc • Nguồn: {hm.sourceFiles.join(', ')}
+                        {hm.subSections.length} tiểu mục • {count} đầu việc • Nguồn: {hm.sourceFiles.join(', ')}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5">

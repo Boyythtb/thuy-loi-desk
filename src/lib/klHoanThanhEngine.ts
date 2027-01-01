@@ -20,6 +20,7 @@ export interface KlHangMuc {
   title: string;
   sourceFiles: string[];
   subSections: KlSubSection[];
+  enabled?: boolean;
 }
 
 export interface KlHatMember {
@@ -182,69 +183,246 @@ function parseKlFallbackSheet(buffer: ArrayBuffer): { title: string; subSections
   return { title, subSections };
 }
 
+function isMajorSectionHeader(raw: string): string | null {
+  const s = raw.replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  if (/^(cộng|tổng cộng|tầng\s*\d+|đào đắp đất|cứng ho[aá] mặt đê)/i.test(s)) return null;
+  const cleaned = s.replace(/^[A-Z]\s*\/\s*/i, '').replace(/^[IVX]+\s*\/\s*/i, '').trim();
+  if (!cleaned) return null;
+  // Các nhóm tiểu mục chuẩn trong KL hoàn thành 2026
+  if (/^(A|B|C|D)\s*\//i.test(s) && !/đào đắp|cứng ho[aá]/i.test(cleaned)) {
+    return cleaned.toUpperCase();
+  }
+  if (
+    /^(PHẦN ĐÊ|DỐC LÊN ĐÊ|PHÁ DỠ CÔNG TRÌNH CŨ|MÓNG|XÂY LẮP|MÁI|HOÀN THIỆN|CỬA|THOÁT NƯỚC MÁI|MÁI TÔN.*|BẬC LÊN XUỐNG|SÂN|MÁI ĐÁ XÂY|ĐIỆN|KHỐI LƯỢNG PHỤC VỤ THI CÔNG|BIỂN BÁO.*)$/i.test(
+      cleaned
+    )
+  ) {
+    return cleaned.toUpperCase();
+  }
+  return null;
+}
+
+function parseDtWithSections(buffer: ArrayBuffer): { title: string; subSections: KlSubSection[] } {
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const sheetName =
+    wb.SheetNames.find((n) => /^(du\s*toan\s*xd|dự\s*toán\s*xd|du\s*toan|dự\s*toán|tien\s*luong|tienluong|tiên\s*lượng)$/i.test(n.trim())) ||
+    wb.SheetNames.find((n) => /du\s*toan|dự\s*toán|tien\s*luong|tienluong/i.test(n) && !/bia|bìa|th\s|tong\s*hop/i.test(n));
+  if (!sheetName || !wb.Sheets[sheetName]) {
+    const dt = parseDtWorkbook(buffer);
+    return {
+      title: dt.projectName,
+      subSections:
+        dt.works.length > 0
+          ? [
+              {
+                title: 'PHẦN CHÍNH',
+                items: dt.works.map((w) => ({
+                  name: w.name,
+                  unit: w.unit,
+                  contractVol: w.volume,
+                  actualVol: w.volume,
+                })),
+              },
+            ]
+          : [],
+    };
+  }
+
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName], { header: 1, defval: '' });
+  let title = '';
+  let hdrIdx = -1;
+  let cStt = 1;
+  let cCode = 3;
+  let cName = 5;
+  let cUnit = 6;
+  let cVol = 7;
+
+  for (let i = 0; i < Math.min(25, rows.length); i++) {
+    const row = rows[i] || [];
+    const line = row.map((c) => cleanStr(c)).filter(Boolean).join(' ');
+    if (i < 8 && /hạng mục|đoạn từ|điếm|đê\s+(tả|hữu)|đường hành lang|phát quang|biển ranh/i.test(line)) {
+      if (line.length > title.length) {
+        title = line.replace(/^hạng mục\s*:\s*/i, '').trim();
+      }
+    }
+    const lower = row.map((c) => cleanStr(c).toLowerCase());
+    const idxName = lower.findIndex((c) => /nội dung công việc|tên công việc|danh mục công việc/.test(c));
+    const idxUnit = lower.findIndex((c) => /^đơn vị|^đvt/.test(c));
+    const idxVol = lower.findIndex((c) => /khối lượng/.test(c));
+    if (idxName >= 0 && idxUnit >= 0 && idxVol >= 0) {
+      hdrIdx = i;
+      cStt = Math.max(0, lower.findIndex((c) => /^stt$/.test(c)));
+      cCode = Math.max(0, lower.findIndex((c) => /mã hiệu/.test(c)));
+      cName = idxName;
+      cUnit = idxUnit;
+      cVol = idxVol;
+      break;
+    }
+  }
+
+  if (hdrIdx < 0) {
+    const dt = parseDtWorkbook(buffer);
+    return {
+      title: dt.projectName,
+      subSections:
+        dt.works.length > 0
+          ? [
+              {
+                title: 'PHẦN CHÍNH',
+                items: dt.works.map((w) => ({
+                  name: w.name,
+                  unit: w.unit,
+                  contractVol: w.volume,
+                  actualVol: w.volume,
+                })),
+              },
+            ]
+          : [],
+    };
+  }
+
+  const subSections: KlSubSection[] = [];
+  let currentSub: KlSubSection = { title: 'PHẦN CHÍNH', items: [] };
+
+  for (let i = hdrIdx + 1; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const stt = cleanStr(r[cStt]);
+    const code = cleanStr(r[cCode]);
+    const name = cleanStr(r[cName]);
+    const unit = cleanStr(r[cUnit]);
+    const vol = toNum(r[cVol]);
+    if (!name) continue;
+    if (/^\[?\d+\]?$/.test(name)) continue;
+
+    if (!code && !stt && !unit && vol === 0) {
+      const major = isMajorSectionHeader(name);
+      if (major) {
+        if (currentSub.items.length > 0) subSections.push(currentSub);
+        currentSub = { title: major, items: [] };
+      }
+      continue;
+    }
+
+    if (vol > 0 && unit && (code || /^\d+$/.test(stt))) {
+      currentSub.items.push({
+        name,
+        unit,
+        contractVol: vol,
+        actualVol: vol,
+      });
+    }
+  }
+  if (currentSub.items.length > 0) subSections.push(currentSub);
+
+  return { title, subSections };
+}
+
 export function parseFilesToHangMuc(files: { name: string; buffer: ArrayBuffer }[]): KlHangMuc {
-  const dtItems: KlItemRow[] = [];
-  const klFallbackSubs: KlSubSection[] = [];
+  const mergedSubs: KlSubSection[] = [];
   let bestTitle = '';
 
   const cleanTitle = (raw: string, fallbackName: string): string => {
     const t = raw.replace(/^hạng mục\s*:\s*/i, '').trim();
-    if (t && !/báo cáo kinh tế|duy tu bảo dưỡng đê điều/i.test(t)) return t;
+    if (t && !/^báo cáo (kinh tế|kt-kt)/i.test(t)) return t;
     return fallbackName.replace(/\.[^.]+$/, '').replace(/^(dtvc|dt|kl)\s*[\d.]*\s*/i, '').trim();
   };
 
   for (const f of files) {
     const isKlFile = /(^|\b|\s|\.)kl\b/i.test(f.name) && !/^dt/i.test(f.name);
     if (!isKlFile) {
-      const dt = parseDtWorkbook(f.buffer);
-      if (dt.works.length > 0) {
-        if (dt.projectName && !/duy tu bảo dưỡng đê điều/i.test(dt.projectName)) {
-          bestTitle = dt.projectName;
+      const parsed = parseDtWithSections(f.buffer);
+      if (parsed.title && parsed.title.length > bestTitle.length) bestTitle = parsed.title;
+      for (const sub of parsed.subSections) {
+        const existing = mergedSubs.find((s) => s.title === sub.title);
+        if (existing) {
+          existing.items.push(...sub.items);
+        } else {
+          mergedSubs.push({ title: sub.title, items: [...sub.items] });
         }
-        for (const w of dt.works) {
-          dtItems.push({
-            name: w.name,
-            unit: w.unit,
-            contractVol: w.volume,
-            actualVol: w.volume,
-          });
-        }
-        continue;
       }
+      continue;
     }
     const klParsed = parseKlFallbackSheet(f.buffer);
     if (klParsed.title && (!bestTitle || klParsed.title.length > bestTitle.length)) {
       bestTitle = klParsed.title;
     }
-    if (klParsed.subSections.length > 0) {
-      klFallbackSubs.push(...klParsed.subSections);
-    } else {
-      const dt = parseDtWorkbook(f.buffer);
-      for (const w of dt.works) {
-        dtItems.push({
-          name: w.name,
-          unit: w.unit,
-          contractVol: w.volume,
-          actualVol: w.volume,
-        });
-      }
+    if (mergedSubs.length === 0 && klParsed.subSections.length > 0) {
+      mergedSubs.push(...klParsed.subSections);
     }
   }
 
   const finalTitle = cleanTitle(bestTitle, files[0]?.name || 'Hạng mục mới');
-  const subSections: KlSubSection[] =
-    dtItems.length > 0
-      ? [{ title: 'PHẦN CHÍNH', items: dtItems }]
-      : klFallbackSubs.length > 0
-        ? klFallbackSubs
-        : [];
-
   return {
     id: `hm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     title: finalTitle.toUpperCase(),
     sourceFiles: files.map((f) => f.name),
-    subSections,
+    subSections: mergedSubs,
+    enabled: true,
   };
+}
+
+export function parseFolderToHangMucs(
+  files: { name: string; relativePath: string; buffer: ArrayBuffer }[]
+): KlHangMuc[] {
+  const excelFiles = files.filter(
+    (f) =>
+      /\.(xlsx|xlsm|xls)$/i.test(f.name) &&
+      !/^~\$/.test(f.name) &&
+      !/^(tmđt|tmdt|kl hoàn thành|kl hoan thanh)/i.test(f.name)
+  );
+
+  // Gom file theo thư mục con hạng mục
+  const folderMap = new Map<string, { name: string; relativePath: string; buffer: ArrayBuffer }[]>();
+  for (const f of excelFiles) {
+    const parts = f.relativePath.replace(/\\/g, '/').split('/').filter(Boolean);
+    const folderKey = parts.length >= 2 ? parts[parts.length - 2] : '__root__';
+    const arr = folderMap.get(folderKey) || [];
+    arr.push(f);
+    folderMap.set(folderKey, arr);
+  }
+
+  const sortedFolders = Array.from(folderMap.entries()).sort((a, b) => {
+    const na = Number(a[0].match(/^(\d+)/)?.[1] ?? 999);
+    const nb = Number(b[0].match(/^(\d+)/)?.[1] ?? 999);
+    return na !== nb ? na - nb : a[0].localeCompare(b[0], 'vi');
+  });
+
+  const result: KlHangMuc[] = [];
+  for (const [folderName, list] of sortedFolders) {
+    if (folderName === '__root__' && sortedFolders.length > 1) continue;
+
+    // Phân loại DT chính, DTVC đất, và KL
+    const dtMains = list.filter((f) => /^(\d+\.)*\s*dt[^v]/i.test(f.name) || /^\d+\.\d+\.dt/i.test(f.name) || /khái toán/i.test(f.name));
+    const dtVcs = list.filter((f) => /dtvc|vc\s*dat|vc\s*đất/i.test(f.name));
+    const klFiles = list.filter((f) => /(^|\b|\s|\.)kl\b/i.test(f.name) && !dtMains.includes(f) && !dtVcs.includes(f));
+
+    if (dtMains.length > 0) {
+      dtMains.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+      dtMains.forEach((dtFile, idx) => {
+        const tagMatch = dtFile.name.match(/(\d+\.\d+)/);
+        const matchingVc = tagMatch
+          ? dtVcs.filter((v) => v.name.includes(tagMatch[1]))
+          : idx === 0
+            ? dtVcs
+            : [];
+        const bundle = [dtFile, ...matchingVc];
+        const hm = parseFilesToHangMuc(bundle.map((x) => ({ name: x.name, buffer: x.buffer })));
+        if (hm.subSections.some((s) => s.items.length > 0)) {
+          result.push(hm);
+        }
+      });
+    } else if (klFiles.length > 0) {
+      for (const kf of klFiles) {
+        const hm = parseFilesToHangMuc([{ name: kf.name, buffer: kf.buffer }]);
+        if (hm.subSections.some((s) => s.items.length > 0)) {
+          result.push(hm);
+        }
+      }
+    }
+  }
+
+  return result;
 }
 
 export async function exportKlHoanThanhWorkbook(
@@ -400,7 +578,8 @@ export async function exportKlHoanThanhWorkbook(
     }
     r += 2;
 
-    hangMucs.forEach((hm, hmIdx) => {
+    const activeHangMucs = hangMucs.filter((hm) => hm.enabled !== false);
+    activeHangMucs.forEach((hm, hmIdx) => {
       const hmNo = hmIdx + 1;
       ws.getCell(r, 1).value = hmNo;
       ws.getCell(r, 2).value = `HẠNG MỤC: ${hm.title}`;
