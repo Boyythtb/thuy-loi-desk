@@ -215,31 +215,14 @@ function isMajorSectionHeader(raw: string): string | null {
 
 function parseDtWithSections(buffer: ArrayBuffer): { title: string; subSections: KlSubSection[] } {
   const wb = XLSX.read(buffer, { type: 'array' });
-  const sheetName =
-    wb.SheetNames.find((n) => /^(du\s*toan\s*xd|dự\s*toán\s*xd|du\s*toan|dự\s*toán|tien\s*luong|tienluong|tiên\s*lượng)$/i.test(n.trim())) ||
-    wb.SheetNames.find((n) => /du\s*toan|dự\s*toán|tien\s*luong|tienluong/i.test(n) && !/bia|bìa|th\s|tong\s*hop/i.test(n));
-  if (!sheetName || !wb.Sheets[sheetName]) {
-    const dt = parseDtWorkbook(buffer);
-    return {
-      title: dt.projectName,
-      subSections:
-        dt.works.length > 0
-          ? [
-              {
-                title: 'PHẦN CHÍNH',
-                items: dt.works.map((w) => ({
-                  name: w.name,
-                  unit: w.unit,
-                  contractVol: w.volume,
-                  actualVol: w.volume,
-                })),
-              },
-            ]
-          : [],
-    };
-  }
+  const candidates = [
+    ...wb.SheetNames.filter((n) => /^(du\s*toan\s*xd|dự\s*toán\s*xd|công\s*trình|cong\s*trinh)$/i.test(n.trim())),
+    ...wb.SheetNames.filter((n) => /^(du\s*toan|dự\s*toán|tien\s*luong|tiên\s*lượng)$/i.test(n.trim())),
+    ...wb.SheetNames.filter((n) => /du\s*toan|dự\s*toán|tien\s*luong|tiên\s*lượng|công\s*trình/i.test(n) && !/bia|bìa|th\s|tong\s*hop|tl/i.test(n)),
+  ];
 
-  const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName], { header: 1, defval: '' });
+  let sheetName = '';
+  let rows: unknown[][] = [];
   let title = '';
   let hdrIdx = -1;
   let cStt = 1;
@@ -248,26 +231,38 @@ function parseDtWithSections(buffer: ArrayBuffer): { title: string; subSections:
   let cUnit = 6;
   let cVol = 7;
 
-  for (let i = 0; i < Math.min(25, rows.length); i++) {
-    const row = rows[i] || [];
-    const line = row.map((c) => cleanStr(c)).filter(Boolean).join(' ');
-    if (i < 8 && /hạng mục|đoạn từ|điếm|đê\s+(tả|hữu)|đường hành lang|phát quang|biển ranh/i.test(line)) {
-      if (line.length > title.length) {
-        title = line.replace(/^hạng mục\s*:\s*/i, '').trim();
+  for (const cand of candidates) {
+    const ws = wb.Sheets[cand];
+    if (!ws) continue;
+    const candRows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
+    for (let i = 0; i < Math.min(25, candRows.length); i++) {
+      const lower = (candRows[i] || []).map((c) => cleanStr(c).toLowerCase());
+      const idxName = lower.findIndex((c) => /nội dung công việc|tên công việc|danh mục công/.test(c));
+      const idxUnit = lower.findIndex((c) => /^đơn vị|^đvt/.test(c));
+      const idxVol = lower.findIndex((c) => /khối lượng/.test(c));
+      if (idxName >= 0 && idxUnit >= 0 && idxVol >= 0) {
+        sheetName = cand;
+        rows = candRows;
+        hdrIdx = i;
+        cStt = Math.max(0, lower.findIndex((c) => /^stt$/.test(c)));
+        cCode = Math.max(0, lower.findIndex((c) => /mã hiệu/.test(c)));
+        cName = idxName;
+        cUnit = idxUnit;
+        cVol = idxVol;
+        break;
       }
     }
-    const lower = row.map((c) => cleanStr(c).toLowerCase());
-    const idxName = lower.findIndex((c) => /nội dung công việc|tên công việc|danh mục công việc/.test(c));
-    const idxUnit = lower.findIndex((c) => /^đơn vị|^đvt/.test(c));
-    const idxVol = lower.findIndex((c) => /khối lượng/.test(c));
-    if (idxName >= 0 && idxUnit >= 0 && idxVol >= 0) {
-      hdrIdx = i;
-      cStt = Math.max(0, lower.findIndex((c) => /^stt$/.test(c)));
-      cCode = Math.max(0, lower.findIndex((c) => /mã hiệu/.test(c)));
-      cName = idxName;
-      cUnit = idxUnit;
-      cVol = idxVol;
-      break;
+    if (hdrIdx >= 0) break;
+  }
+
+  if (sheetName && hdrIdx >= 0) {
+    for (let i = 0; i < Math.min(hdrIdx, 6); i++) {
+      const line = (rows[i] || []).map((c) => cleanStr(c)).filter(Boolean).join(' ');
+      if (/cấp công trình|công trình dân dụng/i.test(line)) continue;
+      if (/hạng mục|đoạn từ|điếm|đê\s+(tả|hữu)|đường hành lang|phát quang|biển ranh/i.test(line)) {
+        const cleanedLine = line.replace(/^hạng mục\s*:\s*/i, '').replace(/\s*\d+\s*công trình.*$/i, '').trim();
+        if (cleanedLine.length > title.length) title = cleanedLine;
+      }
     }
   }
 
@@ -579,25 +574,24 @@ export function parseFolderToHangMucs(
     if (folderName === '__root__' && sortedFolders.length > 1) continue;
 
     // Phân loại DT chính, DTVC đất, và KL
-    const dtMains = list.filter((f) => /^(\d+\.)*\s*dt[^v]/i.test(f.name) || /^\d+\.\d+\.dt/i.test(f.name) || /khái toán/i.test(f.name));
     const dtVcs = list.filter((f) => /dtvc|vc\s*dat|vc\s*đất/i.test(f.name));
+    const dtMains = list.filter(
+      (f) => !dtVcs.includes(f) && (/^(\d+\.)*\s*dt/i.test(f.name) || /^\d+\.\d+\.dt/i.test(f.name) || /khái toán/i.test(f.name))
+    );
     const klFiles = list.filter((f) => /(^|\b|\s|\.)kl\b/i.test(f.name) && !dtMains.includes(f) && !dtVcs.includes(f));
 
     if (dtMains.length > 0) {
       dtMains.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
-      dtMains.forEach((dtFile, idx) => {
+      dtMains.forEach((dtFile) => {
         const tagMatch = dtFile.name.match(/(\d+\.\d+)/);
-        const matchingVc = tagMatch
-          ? dtVcs.filter((v) => v.name.includes(tagMatch[1]))
-          : idx === 0
-            ? dtVcs
-            : [];
-        const matchingKl = tagMatch
+        let matchingKl = tagMatch
           ? klFiles.filter((k) => k.name.includes(tagMatch[1]))
-          : idx === 0
-            ? klFiles
-            : [];
-        const bundle = [dtFile, ...matchingVc, ...matchingKl];
+          : [];
+        if (matchingKl.length === 0 && dtMains.length === 1 && klFiles.length > 0) {
+          matchingKl = klFiles;
+        }
+        // Không gộp DTVC đất vào bảng KL hoàn thành vì trong KL hoàn thành 2026.xlsx chỉ lấy đầu việc từ DT chính
+        const bundle = [dtFile, ...matchingKl];
         const hm = parseFilesToHangMuc(bundle.map((x) => ({ name: x.name, buffer: x.buffer })));
         if (hm.subSections.some((s) => s.items.length > 0)) {
           result.push(hm);
